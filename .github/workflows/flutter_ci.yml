@@ -1,0 +1,45 @@
+name: TokenX Flutter CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+jobs:
+  analyze-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check for accidental hardcoded secrets
+        run: |
+          if grep -rnE '(eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.|AIzaSy[A-Za-z0-9_-]{20,}|pk\.eyJ1[A-Za-z0-9._-]{20,}|[a-f0-9]{64})' mobile/lib mobile/android mobile/ios mobile/web; then
+            echo "ERROR: Potential hardcoded API key or token detected!"
+            exit 1
+          fi
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Install Dart dependencies
+        working-directory: mobile
+        run: flutter pub get
+
+      - name: Run Flutter static analysis
+        working-directory: mobile
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run resilience, discovery, and onboarding tests
+        working-directory: mobile
+        run: |
+          flutter test -r expanded \
+            test/crash_shield_test.dart \
+            test/provider_map_discovery_test.dart \
+            test/provider_profile_setup_test.dart \
+            test/nearby_providers_test.dart
