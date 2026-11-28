@@ -1,0 +1,2236 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter_upi_india/flutter_upi_india.dart';
+import 'package:geolocator/geolocator.dart';
+
+import 'kyc_screen_service_providers.dart';
+import 'provider_dashboard_screen.dart';
+import '../globals.dart';
+import '../widgets/address_picker_sheet.dart';
+import '../services/insforge_repository.dart';
+import '../services/auth_service.dart';
+import '../services/notification_service.dart';
+import '../services/whatsapp_service.dart';
+import '../services/map_config.dart';
+import '../services/geocoding_service.dart';
+import '../services/image_upload_service.dart';
+import '../services/local_storage_helper.dart';
+import '../data/services_data.dart';
+
+class ProviderProfileSetupScreen extends StatefulWidget {
+  const ProviderProfileSetupScreen({super.key});
+
+  @override
+  State<ProviderProfileSetupScreen> createState() =>
+      _ProviderProfileSetupScreenState();
+}
+
+class _ProviderProfileSetupScreenState
+    extends State<ProviderProfileSetupScreen> {
+  final PageController _pageCtrl = PageController();
+  int _currentStep = 0;
+  bool _isSaving = false;
+
+  // Step 1
+  final _nameCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _cityCtrl = TextEditingController();
+  final _logoUrlCtrl = TextEditingController();
+  String _selectedCategory = '';
+  bool _isBusiness = false;
+
+  static const Map<String, List<Map<String, String>>> _categoryPhotoPresets = {
+    'Electrician': [
+      {
+        'label': 'Electrical Workshop & Toolkit',
+        'url': 'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?auto=format&fit=crop&w=1200&q=80',
+      },
+      {
+        'label': 'Commercial Service Desk',
+        'url': 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=1200&q=80',
+      },
+    ],
+    'Plumber': [
+      {
+        'label': 'Plumbing Services & Fitting',
+        'url': 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=1200&q=80',
+      },
+      {
+        'label': 'Tools & Equipment Hub',
+        'url': 'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=1200&q=80',
+      },
+    ],
+    'Clinic / Doctor': [
+      {
+        'label': 'Medical Consultation Room',
+        'url': 'https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?auto=format&fit=crop&w=1200&q=80',
+      },
+      {
+        'label': 'Modern Clinic Entrance',
+        'url': 'https://images.unsplash.com/photo-1629909613654-28e377c37b09?auto=format&fit=crop&w=1200&q=80',
+      },
+    ],
+    'Hospital': [
+      {
+        'label': 'Hospital Front & Reception',
+        'url': 'https://images.unsplash.com/photo-1586773860418-d37222d8fce3?auto=format&fit=crop&w=1200&q=80',
+      },
+    ],
+    'Salon / Spa': [
+      {
+        'label': 'Salon Styling Station',
+        'url': 'https://images.unsplash.com/photo-1503951914875-452162b0f3f1?auto=format&fit=crop&w=1200&q=80',
+      },
+      {
+        'label': 'Spa & Grooming Studio',
+        'url': 'https://images.unsplash.com/photo-1560066984-138dadb4c035?auto=format&fit=crop&w=1200&q=80',
+      },
+    ],
+    'Diagnostic Lab': [
+      {
+        'label': 'Pathology & Testing Center',
+        'url': 'https://images.unsplash.com/photo-1579154204601-01588f351e67?auto=format&fit=crop&w=1200&q=80',
+      },
+    ],
+    'Lawyer': [
+      {
+        'label': 'Legal Chambers & Office',
+        'url': 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=1200&q=80',
+      },
+    ],
+    'Accountant / CA': [
+      {
+        'label': 'Accounting & Tax Advisory Office',
+        'url': 'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=1200&q=80',
+      },
+    ],
+    'Mechanic': [
+      {
+        'label': 'Auto Repair & Service Station',
+        'url': 'https://images.unsplash.com/photo-1486006920555-c77dce18193b?auto=format&fit=crop&w=1200&q=80',
+      },
+    ],
+    'Other': [
+      {
+        'label': 'Commercial Business Storefront',
+        'url': 'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1200&q=80',
+      },
+    ],
+  };
+
+  // Step 2
+  final Set<String> _selectedServices = {};
+  final _manualServiceCtrl = TextEditingController();
+  final _feeCtrl = TextEditingController();
+  bool _isUploadingPhoto = false;
+
+  // Step 3
+  final _addressCtrl = TextEditingController();
+  final _bioCtrl = TextEditingController();
+  double? _selectedLat;
+  double? _selectedLng;
+  bool _isDetectingLocation = false;
+  String _startTime = '09:00';
+  String _endTime = '06:00';
+  String _startAmPm = 'AM';
+  String _endAmPm = 'PM';
+
+  Future<void> _ensureCoordinates() async {
+    if (_selectedLat != null && _selectedLng != null) return;
+    try {
+      final addr = _addressCtrl.text.trim();
+      final city = _cityCtrl.text.trim();
+      final fullQuery = [addr, city].where((s) => s.isNotEmpty).join(', ');
+      if (fullQuery.isNotEmpty) {
+        final results = await NominatimGeocodingService.instance.search(fullQuery);
+        if (results.isNotEmpty) {
+          _selectedLat = results.first.latitude;
+          _selectedLng = results.first.longitude;
+          return;
+        }
+      }
+      if (city.isNotEmpty) {
+        final cityResults = await NominatimGeocodingService.instance.search(city);
+        if (cityResults.isNotEmpty) {
+          _selectedLat = cityResults.first.latitude;
+          _selectedLng = cityResults.first.longitude;
+          return;
+        }
+      }
+      _selectedLat = activeSearchLat;
+      _selectedLng = activeSearchLng;
+    } catch (_) {
+      _selectedLat = activeSearchLat;
+      _selectedLng = activeSearchLng;
+    }
+  }
+
+  Future<void> _detectCurrentGpsLocation() async {
+    setState(() => _isDetectingLocation = true);
+    try {
+      final perm = await Geolocator.requestPermission();
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
+        _err('Location permission denied. Please grant permission in device Settings.');
+        return;
+      }
+      Position? pos;
+      try {
+        pos = await Geolocator.getLastKnownPosition();
+      } catch (_) {}
+      pos ??= await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 5),
+        ),
+      );
+
+      final reverse = await NominatimGeocodingService.instance.reverseGeocode(
+        pos.latitude,
+        pos.longitude,
+      );
+
+      setState(() {
+        _selectedLat = pos!.latitude;
+        _selectedLng = pos.longitude;
+        if (reverse != null) {
+          _addressCtrl.text = reverse.displayName;
+          if (reverse.city != null && reverse.city!.trim().isNotEmpty) {
+            _cityCtrl.text = formatCityName(reverse.city!.trim());
+          }
+        }
+      });
+      _snack('✓ Location coordinates successfully captured!');
+    } catch (e) {
+      _err('Could not fetch GPS location: $e');
+    } finally {
+      if (mounted) setState(() => _isDetectingLocation = false);
+    }
+  }
+
+  static const _categories = [
+    _Cat('Clinic / Doctor', Icons.local_hospital_outlined, Color(0xFF0D6EFD)),
+    _Cat('Hospital', Icons.business_outlined, Color(0xFF0B7A6A)),
+    _Cat('Diagnostic Lab', Icons.science_outlined, Color(0xFF7C3AED)),
+    _Cat('Electrician', Icons.electric_bolt_outlined, Color(0xFFF59E0B)),
+    _Cat('Plumber', Icons.plumbing_outlined, Color(0xFF0891B2)),
+    _Cat('Salon / Spa', Icons.content_cut_outlined, Color(0xFFEC4899)),
+    _Cat('Lawyer', Icons.gavel_outlined, Color(0xFF374151)),
+    _Cat('Accountant / CA', Icons.calculate_outlined, Color(0xFF16A34A)),
+    _Cat('Mechanic', Icons.car_repair_outlined, Color(0xFFEA580C)),
+    _Cat('Other', Icons.work_outline, Color(0xFF6B7280)),
+  ];
+
+  static const _activeCategories = {
+    'Clinic / Doctor',
+    'Hospital',
+    'Diagnostic Lab',
+    'Salon / Spa',
+  };
+
+  void _showComingSoonDialog(String categoryName) {
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        elevation: 8,
+        backgroundColor: Colors.white,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0052CC).withValues(alpha: 0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.rocket_launch_rounded,
+                  color: Color(0xFF0052CC),
+                  size: 30,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Coming Soon!',
+                style: GoogleFonts.poppins(
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
+                  color: const Color(0xFF111827),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'We are currently onboarding Doctor, Clinic, Lab, and Salon & Spa partners across Chhattisgarh.\n\nOnboarding for "$categoryName" will open very soon! Stay tuned.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.poppins(
+                  fontSize: 12.5,
+                  color: const Color(0xFF6B7280),
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 22),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF0052CC),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    elevation: 0,
+                  ),
+                  child: Text(
+                    'Got It',
+                    style: GoogleFonts.poppins(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+    @override
+  void initState() {
+    super.initState();
+    // Pre-fill from globals to streamline role switching
+    if (!_isBusiness && userFullName.isNotEmpty) {
+      _nameCtrl.text = userFullName;
+    }
+    if (userPhone.isNotEmpty) {
+      _phoneCtrl.text = userPhone.startsWith('+91') 
+          ? userPhone.substring(3).trim() 
+          : userPhone;
+    }
+    if (userCity.isNotEmpty) {
+      _cityCtrl.text = userCity;
+    }
+
+    // Also pre-fill from Firebase Auth if globals were not yet populated
+    final fbUser = AuthService.currentUser;
+    if (_nameCtrl.text.isEmpty && fbUser?.name != null && fbUser!.name!.isNotEmpty) {
+      _nameCtrl.text = fbUser.name!;
+    }
+    if (_phoneCtrl.text.isEmpty && fbUser?.phone != null && fbUser!.phone!.isNotEmpty) {
+      _phoneCtrl.text = fbUser.phone!.startsWith('+91')
+          ? fbUser.phone!.substring(3).trim()
+          : fbUser.phone!;
+    }
+
+    // Asynchronously load existing provider/profile data from DB if available
+    _loadExistingProfileData();
+  }
+
+  Future<void> _loadExistingProfileData() async {
+    final user = AuthService.currentUser;
+    if (user == null) return;
+    try {
+      final provider = await ProviderRepository().getByProfileId(user.id);
+      if (provider != null && mounted) {
+        setState(() {
+          if (_nameCtrl.text.isEmpty && provider['business_name'] != null) {
+            _nameCtrl.text = provider['business_name'];
+          }
+          if (_phoneCtrl.text.isEmpty && provider['phone'] != null) {
+            final p = provider['phone'].toString();
+            _phoneCtrl.text = p.startsWith('+91') ? p.substring(3).trim() : p;
+          }
+          if (_cityCtrl.text.isEmpty && provider['city'] != null) {
+            _cityCtrl.text = provider['city'];
+          }
+          if (_addressCtrl.text.isEmpty && provider['address'] != null) {
+            _addressCtrl.text = provider['address'];
+          }
+          if (_selectedCategory.isEmpty && provider['category'] != null) {
+            _selectedCategory = provider['category'];
+          }
+          if (_logoUrlCtrl.text.isEmpty && provider['logo_url'] != null) {
+            _logoUrlCtrl.text = provider['logo_url'].toString();
+          }
+          if (_selectedServices.isEmpty && provider['services'] is List) {
+            for (final item in (provider['services'] as List)) {
+              if (item is Map &&
+                  item['name'] != null &&
+                  item['name'].toString().trim().isNotEmpty) {
+                _selectedServices.add(item['name'].toString().trim());
+              } else if (item is String && item.trim().isNotEmpty) {
+                _selectedServices.add(item.trim());
+              }
+            }
+          }
+          if (_feeCtrl.text.isEmpty && provider['fee'] != null) {
+            final feeVal = double.tryParse(provider['fee'].toString()) ?? 0;
+            if (feeVal > 0) {
+              _feeCtrl.text = feeVal == feeVal.roundToDouble()
+                  ? feeVal.toInt().toString()
+                  : feeVal.toString();
+            }
+          }
+          if (provider['bio'] != null && _bioCtrl.text.isEmpty) {
+            _bioCtrl.text = provider['bio'];
+          }
+        });
+        return;
+      }
+
+      final profile = await ProfileRepository().getById(user.id);
+      if (profile != null && mounted) {
+        setState(() {
+          if (_nameCtrl.text.isEmpty && profile['full_name'] != null) {
+            _nameCtrl.text = profile['full_name'];
+          }
+          if (_phoneCtrl.text.isEmpty && profile['phone'] != null) {
+            final p = profile['phone'].toString();
+            _phoneCtrl.text = p.startsWith('+91') ? p.substring(3).trim() : p;
+          }
+          if (_cityCtrl.text.isEmpty && profile['city'] != null) {
+            _cityCtrl.text = formatCityName(profile['city']);
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  String _serviceHintForCategory() {
+    switch (_selectedCategory) {
+      case 'Salon / Spa':
+        return 'e.g., Haircut, Facial, Spa, Makeup';
+      case 'Clinic / Doctor':
+        return 'e.g., General Consultation, ECG, Checkup';
+      case 'Hospital':
+        return 'e.g., OPD Consultation, Health Checkup';
+      case 'Diagnostic Lab':
+        return 'e.g., Blood Test, Thyroid Profile, X-Ray';
+      default:
+        return 'Type a service you offer';
+    }
+  }
+
+  /// Adds a manually typed service to [_selectedServices], guarding against blanks and duplicates.
+  void _addManualService({bool showFeedback = true}) {
+    final raw = _manualServiceCtrl.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (raw.isEmpty) {
+      if (showFeedback) {
+        _err('Please type a service name first');
+      }
+      return;
+    }
+    final exists = _selectedServices.any(
+      (s) => s.toLowerCase() == raw.toLowerCase(),
+    );
+    if (exists) {
+      if (showFeedback) {
+        _snack('"$raw" is already added', isSuccess: false);
+      }
+      _manualServiceCtrl.clear();
+      return;
+    }
+    setState(() {
+      _selectedServices.add(raw);
+      _manualServiceCtrl.clear();
+    });
+  }
+
+  bool get _step1Valid =>
+      _nameCtrl.text.trim().length >= 2 &&
+      _selectedCategory.isNotEmpty &&
+      _cityCtrl.text.trim().isNotEmpty &&
+      _phoneCtrl.text.trim().replaceAll(RegExp(r'\D'), '').length >= 10 &&
+      !_isUploadingPhoto &&
+      _logoUrlCtrl.text.trim().isNotEmpty;
+
+  bool get _step2Valid => _selectedServices.isNotEmpty;
+
+  void _next() {
+    if (_currentStep == 0) {
+      if (!_step1Valid) {
+        if (_nameCtrl.text.trim().length < 2) {
+          _err('Please enter your full name or business name');
+          return;
+        }
+        final rawDigits = _phoneCtrl.text.trim().replaceAll(RegExp(r'\D'), '');
+        if (rawDigits.length < 10) {
+          _err('Please enter a valid 10-digit phone number');
+          return;
+        }
+        if (_cityCtrl.text.trim().isEmpty) {
+          _err('Please enter your city in Chhattisgarh');
+          return;
+        }
+        if (_selectedCategory.isEmpty) {
+          _err('Please select a primary category');
+          return;
+        }
+        if (_isUploadingPhoto) {
+          _err('Please wait for storefront photo upload to finish');
+          return;
+        }
+        if (_logoUrlCtrl.text.trim().isEmpty) {
+          _err('Please upload or select a storefront photo');
+          return;
+        }
+      }
+    }
+    if (_currentStep == 1) {
+      if (_manualServiceCtrl.text.trim().isNotEmpty) {
+        _addManualService(showFeedback: false);
+      }
+      if (!_step2Valid) {
+        _err('Compulsory: Please add at least one service');
+        return;
+      }
+    }
+    if (_currentStep < 2) {
+      setState(() => _currentStep++);
+      _pageCtrl.animateToPage(_currentStep,
+          duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
+    } else {
+      _save();
+    }
+  }
+
+  void _back() {
+    if (_currentStep > 0) {
+      setState(() => _currentStep--);
+      _pageCtrl.animateToPage(_currentStep,
+          duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
+    } else {
+      Navigator.pop(context);
+    }
+  }
+
+  Future<void> _save() async {
+    setState(() => _isSaving = true);
+    try {
+      if (!kDevelopmentAuthBypass) {
+        final user = AuthService.currentUser;
+        if (user == null) throw Exception('Not logged in');
+
+        // Firebase UIDs are NOT UUIDs — convert to deterministic UUID v5 so
+        // Postgres UUID columns accept the value without a 400 error.
+        final profileUuid = firebaseUidToUuid(user.id);
+
+        final fee = double.tryParse(_feeCtrl.text) ?? 0.0;
+        final services = _selectedServices
+            .map((s) => {'name': s, 'fee': fee})
+            .toList();
+
+        // Phone: controller holds digits only; prefix +91 for storage
+        final rawPhone = _phoneCtrl.text.trim();
+        final fullPhone = rawPhone.isNotEmpty
+            ? (rawPhone.startsWith('+') ? rawPhone : '+91$rawPhone')
+            : '';
+
+        final formattedCity = formatCityName(
+            _cityCtrl.text.trim().isNotEmpty ? _cityCtrl.text.trim() : 'Raipur');
+
+        // Ensure the profile row exists before creating the provider record
+        // (FK constraint: providers.profile_id → profiles.id)
+        await ProfileRepository().upsert(
+          id: user.id, // upsert handles the Firebase UID → UUID conversion
+          role: 'individual_provider',
+          fullName: _nameCtrl.text.trim(),
+          phone: fullPhone.isNotEmpty ? fullPhone : null,
+          city: formattedCity,
+        );
+
+        // Ensure business coordinates are captured before saving
+        await _ensureCoordinates();
+
+        final existingProv = await ProviderRepository().getByProfileId(profileUuid);
+        if (existingProv != null) {
+          await ProviderRepository().updateProvider(existingProv['id'] as String, {
+            'business_name': _nameCtrl.text.trim(),
+            'category': _selectedCategory,
+            'services': services,
+            'fee': fee,
+            'is_business': _isBusiness,
+            'city': formattedCity,
+            'address': _addressCtrl.text.trim(),
+            'latitude': _selectedLat,
+            'longitude': _selectedLng,
+            'phone': fullPhone,
+            if (_bioCtrl.text.trim().isNotEmpty) 'bio': _bioCtrl.text.trim(),
+            'working_hours': {
+              'start': '$_startTime $_startAmPm',
+              'end': '$_endTime $_endAmPm',
+            },
+            if (_logoUrlCtrl.text.trim().isNotEmpty) 'logo_url': _logoUrlCtrl.text.trim(),
+          });
+        } else {
+          await ProviderRepository().create(
+            profileId: profileUuid,
+            businessName: _nameCtrl.text.trim(),
+            category: _selectedCategory,
+            services: services,
+            fee: fee,
+            isBusiness: _isBusiness,
+            city: formattedCity,
+            address: _addressCtrl.text.trim(),
+            latitude: _selectedLat,
+            longitude: _selectedLng,
+            phone: fullPhone,
+            bio: _bioCtrl.text.trim().isNotEmpty ? _bioCtrl.text.trim() : null,
+            workingHours: {
+              'start': '$_startTime $_startAmPm',
+              'end': '$_endTime $_endAmPm',
+            },
+            logoUrl: _logoUrlCtrl.text.trim(),
+          );
+        }
+
+        // Sync back to globals so switching roles keeps context
+        if (!_isBusiness && _nameCtrl.text.trim().isNotEmpty) {
+          userFullName = _nameCtrl.text.trim();
+          userName = userFullName.split(' ').first;
+        }
+        if (fullPhone.isNotEmpty) userPhone = fullPhone;
+        userCity = formattedCity;
+
+        // Provider Welcome Notification
+        try {
+          await NotificationService().createNotification(
+            userId: profileUuid,
+            title: 'Welcome to TokenX Provider! 🚀',
+            body: 'Welcome ${_nameCtrl.text.trim()}! Your digital queue is now live and ready to accept live appointments from customers.',
+            type: 'System',
+          );
+        } catch (_) {}
+
+        // WhatsApp Provider Welcome Message
+        if (fullPhone.isNotEmpty) {
+          try {
+            await WhatsAppService.sendWelcomeMessage(
+              phone: fullPhone,
+              name: _nameCtrl.text.trim(),
+              role: 'Individual Service Provider',
+            );
+          } catch (_) {}
+        }
+      }
+      if (!mounted) return;
+      final isDoctorCategory = _selectedCategory == 'Clinic / Doctor' ||
+          _selectedCategory == 'Hospital' ||
+          _selectedCategory == 'Diagnostic Lab';
+      final needsKyc = isDoctorCategory || AppServicesData.requiresKyc(_selectedServices);
+      if (needsKyc) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => KycScreenServiceProviders(
+              category: _selectedCategory,
+              providerName: _nameCtrl.text.trim(),
+            ),
+          ),
+        );
+      } else {
+        if (!isProviderMembershipPaid) {
+          _showMembershipPaywallSheet();
+        } else {
+          Navigator.pushAndRemoveUntil(
+            context,
+            MaterialPageRoute(builder: (_) => const ProviderDashboardScreen()),
+            (r) => false,
+          );
+        }
+      }
+    } catch (e) {
+      if (!mounted) return;
+      _err('Failed to save: $e');
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  void _showMembershipPaywallSheet() {
+    final promoCtrl = TextEditingController();
+    bool isPromoApplied = false;
+    String? promoError;
+
+    showModalBottomSheet(
+      context: context,
+      isDismissible: false,
+      enableDrag: false,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+          child: Container(
+            padding: const EdgeInsets.all(24),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey[300],
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF001F5C).withValues(alpha: 0.1),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.workspace_premium, color: Color(0xFF001F5C), size: 28),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Activate Listing & Membership',
+                              style: GoogleFonts.poppins(fontSize: 17, fontWeight: FontWeight.bold),
+                            ),
+                            Text(
+                              isPromoApplied
+                                  ? 'Promo FIRST20 applied · 1 Month Free'
+                                  : 'TokenX Provider Plan (₹499/month)',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                color: isPromoApplied ? const Color(0xFF059669) : const Color(0xFF737685),
+                                fontWeight: isPromoApplied ? FontWeight.bold : FontWeight.normal,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (isPromoApplied)
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              '₹499',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                color: Colors.grey,
+                                decoration: TextDecoration.lineThrough,
+                              ),
+                            ),
+                            Text(
+                              'FREE',
+                              style: GoogleFonts.poppins(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: const Color(0xFF059669),
+                              ),
+                            ),
+                          ],
+                        )
+                      else
+                        Text(
+                          '₹499/mo',
+                          style: GoogleFonts.poppins(fontSize: 17, fontWeight: FontWeight.bold, color: const Color(0xFF001F5C)),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFFCA5A5)),
+                    ),
+                    child: Text(
+                      'Providers cannot post their listing or go live to customers until the ₹499 membership fee is paid. You cannot open the store until membership is active.',
+                      style: GoogleFonts.poppins(fontSize: 12, color: const Color(0xFF991B1B)),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  // Promo Code Card
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF9FAFB),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: isPromoApplied ? const Color(0xFF10B981) : const Color(0xFFE5E7EB),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Have a Promo Code?',
+                          style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 8),
+                        if (isPromoApplied) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFECFDF5),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: const Color(0xFF6EE7B7)),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.check_circle, color: Color(0xFF059669), size: 16),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'Promo FIRST20 applied! 1 Month Free.',
+                                    style: GoogleFonts.poppins(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF065F46)),
+                                  ),
+                                ),
+                                GestureDetector(
+                                  onTap: () => setSheetState(() {
+                                    isPromoApplied = false;
+                                    promoCtrl.clear();
+                                    promoError = null;
+                                  }),
+                                  child: const Icon(Icons.close, size: 16, color: Color(0xFF065F46)),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ] else ...[
+                          Row(
+                            children: [
+                              Expanded(
+                                child: SizedBox(
+                                  height: 38,
+                                  child: TextField(
+                                    controller: promoCtrl,
+                                    textCapitalization: TextCapitalization.characters,
+                                    style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.bold),
+                                    decoration: InputDecoration(
+                                      hintText: 'Enter promo code',
+                                      hintStyle: GoogleFonts.poppins(fontSize: 11, color: Colors.grey),
+                                      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              SizedBox(
+                                height: 38,
+                                child: ElevatedButton(
+                                  onPressed: () {
+                                    if (promoCtrl.text.trim().toUpperCase() == 'FIRST20') {
+                                      setSheetState(() {
+                                        isPromoApplied = true;
+                                        promoError = null;
+                                      });
+                                    } else {
+                                      setSheetState(() {
+                                        promoError = 'Invalid promo code';
+                                      });
+                                    }
+                                  },
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFF001F5C),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                  child: Text('Apply', style: GoogleFonts.poppins(fontSize: 12, color: Colors.white)),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (promoError != null) ...[
+                            const SizedBox(height: 4),
+                            Text(promoError!, style: GoogleFonts.poppins(fontSize: 11, color: const Color(0xFFDC2626))),
+                          ],
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (!isPromoApplied) ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        'Pay via TokenX Verified Business Account\n100% of customer service fees are paid directly to you.',
+                        style: GoogleFonts.poppins(fontSize: 11, color: const Color(0xFF1E40AF)),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: ElevatedButton.icon(
+                      onPressed: () async {
+                        Navigator.pop(ctx);
+                        if (isPromoApplied) {
+                          final now = DateTime.now();
+                          final expiry = now.add(const Duration(days: 30));
+                          isProviderMembershipPaid = true;
+                          providerMembershipExpiryDate = expiry;
+                          providerMembershipPurchasedDate = now;
+                          await LocalStorageHelper.setString('provider_membership_paid', 'true');
+                          await LocalStorageHelper.setString('provider_membership_expiry', expiry.toIso8601String());
+                          await LocalStorageHelper.setString('provider_membership_purchased', now.toIso8601String());
+                          await LocalStorageHelper.setString('provider_membership_promo', 'FIRST20');
+                          final hist = [
+                            {
+                              'id': 'MEM-${now.millisecondsSinceEpoch}',
+                              'plan': providerMembershipPlanName,
+                              'amount': 0.0,
+                              'purchased_at': now.toIso8601String(),
+                              'valid_from': now.toIso8601String(),
+                              'valid_until': expiry.toIso8601String(),
+                              'status': 'ACTIVE',
+                              'payment_method': 'Promo Code (FIRST20)',
+                              'transaction_ref': 'PROMO-${now.millisecondsSinceEpoch}',
+                              'promo_code': 'FIRST20',
+                            }
+                          ];
+                          providerMembershipHistory = hist;
+                          await LocalStorageHelper.setString('provider_membership_history', jsonEncode(hist));
+                          try {
+                            await NotificationService().notifySubscriptionActivated(
+                              providerId: kDevProviderId,
+                              expiryDate: expiry,
+                              amount: 0.0,
+                            );
+                          } catch (_) {}
+                          if (mounted) {
+                            Navigator.pushAndRemoveUntil(
+                              context,
+                              MaterialPageRoute(builder: (_) => const ProviderDashboardScreen()),
+                              (r) => false,
+                            );
+                          }
+                        } else {
+                          await _payMembershipAndGoLive();
+                        }
+                      },
+                      icon: Icon(isPromoApplied ? Icons.card_giftcard : Icons.payment, color: Colors.white),
+                      label: Text(
+                        isPromoApplied ? 'Claim 1 Month Free & Post Live' : 'Pay ₹499 & Post Listing Live',
+                        style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: isPromoApplied ? const Color(0xFF059669) : const Color(0xFF001F5C),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Center(
+                    child: TextButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        Navigator.pushAndRemoveUntil(
+                          context,
+                          MaterialPageRoute(builder: (_) => const ProviderDashboardScreen()),
+                          (r) => false,
+                        );
+                      },
+                      child: Text('Save as Draft & Pay Later', style: GoogleFonts.poppins(fontSize: 12, color: const Color(0xFF737685))),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _payMembershipAndGoLive() async {
+    isProviderMembershipPaid = true;
+    final now = DateTime.now();
+    final expiry = now.add(const Duration(days: 30));
+    providerMembershipExpiryDate = expiry;
+    providerMembershipPurchasedDate = now;
+    final txnRef = 'SUB-${now.millisecondsSinceEpoch}';
+    await LocalStorageHelper.setString('provider_membership_paid', 'true');
+    await LocalStorageHelper.setString('provider_membership_expiry', expiry.toIso8601String());
+    await LocalStorageHelper.setString('provider_membership_purchased', now.toIso8601String());
+
+    final hist = [
+      {
+        'id': 'MEM-${now.millisecondsSinceEpoch}',
+        'plan': providerMembershipPlanName,
+        'amount': 499.0,
+        'purchased_at': now.toIso8601String(),
+        'valid_from': now.toIso8601String(),
+        'valid_until': expiry.toIso8601String(),
+        'status': 'ACTIVE',
+        'payment_method': 'TokenX Pay',
+        'transaction_ref': txnRef,
+      }
+    ];
+    providerMembershipHistory = hist;
+    await LocalStorageHelper.setString('provider_membership_history', jsonEncode(hist));
+
+    try {
+      await NotificationService().notifySubscriptionActivated(
+        providerId: kDevProviderId,
+        expiryDate: expiry,
+        amount: 499.0,
+      );
+    } catch (_) {}
+
+    try {
+      final apps = await UpiPay.getInstalledUpiApplications();
+      if (apps.isNotEmpty) {
+        await UpiPay.initiateTransaction(
+          amount: '499.00',
+          app: apps.first.upiApplication,
+          receiverName: kTokenxUpiName, 
+          receiverUpiAddress: kTokenxUpiId,
+          transactionRef: txnRef,
+          transactionNote: 'TokenX Provider Monthly Plan',
+        );
+      }
+    } catch (_) {}
+
+    if (mounted) {
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const ProviderDashboardScreen()),
+        (r) => false,
+      );
+    }
+  }
+
+  void _snack(String msg, {bool isSuccess = true}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Row(children: [
+          Container(
+              width: 4,
+              height: 20,
+              decoration: BoxDecoration(
+                  color: isSuccess ? const Color(0xFF10B981) : const Color(0xFFFF6B6B),
+                  borderRadius: BorderRadius.circular(2))),
+          const SizedBox(width: 12),
+          Expanded(
+              child: Text(msg,
+                  style: GoogleFonts.poppins(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.white))),
+        ]),
+        backgroundColor: const Color(0xFF1A1C2E),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 84),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      ));
+  }
+
+  void _err(String msg) => _snack(msg, isSuccess: false);
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F6FA),
+      body: SafeArea(
+        child: Column(
+          children: [
+            _buildHeader(),
+            _buildProgress(),
+            Expanded(
+              child: PageView(
+                controller: _pageCtrl,
+                physics: const NeverScrollableScrollPhysics(),
+                children: [_step1(), _step2(), _step3()],
+              ),
+            ),
+            _buildNav(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Header + progress bar merged into one gradient container to avoid colour seam
+  Widget _buildHeader() {
+    const titles = ['Your Identity', 'Services & Pricing', 'Location & Hours'];
+    const subtitles = [
+      'How customers will find you',
+      'What you offer & how you charge',
+      'Where to find you & when',
+    ];
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFF001F5C), Color(0xFF0052CC)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              GestureDetector(
+                onTap: _back,
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.arrow_back, color: Colors.white, size: 18),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Step ${_currentStep + 1} of 3',
+                      style: GoogleFonts.poppins(
+                          color: Colors.white.withOpacity(0.65),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: 0.5),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(titles[_currentStep],
+                        style: GoogleFonts.poppins(
+                            color: Colors.white,
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold)),
+                    Text(subtitles[_currentStep],
+                        style: GoogleFonts.poppins(
+                            color: Colors.white.withOpacity(0.65), fontSize: 11)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          // Progress bar — inside the same gradient container, no seam
+          Row(
+            children: List.generate(3, (i) {
+              final done = i < _currentStep;
+              final active = i == _currentStep;
+              return Expanded(
+                child: Container(
+                  margin: EdgeInsets.only(right: i < 2 ? 6 : 0),
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: done
+                        ? const Color(0xFF4ADE80)
+                        : active
+                            ? Colors.white
+                            : Colors.white.withOpacity(0.25),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              );
+            }),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProgress() {
+    return const SizedBox.shrink(); // merged into _buildHeader
+  }
+
+  // -- Step 1: Identity -------------------------------------------------------
+  Widget _step1() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _card([
+          _title('Basic Details'),
+          const SizedBox(height: 4),
+          _subtitle('This is shown publicly on your provider card.'),
+          const SizedBox(height: 18),
+
+          // Individual / Business toggle
+          _lbl('Provider Type', req: false),
+          Row(children: [
+            _toggle('Individual', Icons.person_outline, !_isBusiness,
+                () => setState(() => _isBusiness = false)),
+            const SizedBox(width: 10),
+            _toggle('Business / Clinic', Icons.business_outlined, _isBusiness,
+                () => setState(() => _isBusiness = true)),
+          ]),
+          const SizedBox(height: 18),
+
+          _lbl(_isBusiness ? 'Business / Clinic Name' : 'Your Full Name',
+              req: true),
+          _tf(_nameCtrl,
+              hint: _isBusiness ? 'e.g., Rajesh Verma Clinic' : 'e.g., Rajesh Verma',
+              icon: Icons.badge_outlined),
+          const SizedBox(height: 14),
+
+          _lbl('Phone Number', req: true),
+          TextField(
+            controller: _phoneCtrl,
+            keyboardType: TextInputType.phone,
+            onChanged: (_) => setState(() {}),
+            decoration: _dec(hint: '98765 43210').copyWith(
+              prefixIcon: null,
+              prefix: Padding(
+                padding: const EdgeInsets.only(left: 14, right: 4),
+                child: Text(
+                  '+91 ',
+                  style: GoogleFonts.poppins(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF111827),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          _lbl('City', req: true),
+          _tf(_cityCtrl,
+              hint: 'e.g., Raipur, Bhilai, Bilaspur', icon: Icons.location_city_outlined),
+        ]),
+
+        const SizedBox(height: 14),
+
+        _card([
+          _title('Primary Category'),
+          _subtitle('Select the category that best describes your service.'),
+          _reqNote(),
+          const SizedBox(height: 14),
+
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            childAspectRatio: 2.8,
+            children: _categories.map((c) {
+              final sel = _selectedCategory == c.name;
+              final isActive = _activeCategories.contains(c.name);
+              return GestureDetector(
+                onTap: () {
+                  if (!isActive) {
+                    _showComingSoonDialog(c.name);
+                    return;
+                  }
+                  setState(() {
+                    _selectedCategory = c.name;
+                  });
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: !isActive
+                        ? const Color(0xFFF9FAFB)
+                        : (sel ? c.color.withValues(alpha: 0.12) : Colors.white),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: !isActive
+                          ? const Color(0xFFE5E7EB)
+                          : (sel ? c.color : const Color(0xFFE5E7EB)),
+                      width: sel ? 1.5 : 1,
+                    ),
+                  ),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Row(children: [
+                        Icon(c.icon,
+                            color: !isActive
+                                ? const Color(0xFF9CA3AF)
+                                : (sel ? c.color : const Color(0xFF9CA3AF)),
+                            size: 18),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(c.name,
+                              style: GoogleFonts.poppins(
+                                  fontSize: 11,
+                                  fontWeight:
+                                      sel ? FontWeight.w700 : FontWeight.w500,
+                                  color: !isActive
+                                      ? const Color(0xFF9CA3AF)
+                                      : (sel ? c.color : const Color(0xFF374151))),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                      ]),
+                      if (!isActive)
+                        Positioned(
+                          top: -3,
+                          right: -4,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF3F4F6),
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: const Color(0xFFE5E7EB), width: 0.8),
+                            ),
+                            child: Text(
+                              'Soon',
+                              style: GoogleFonts.poppins(
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF6B7280),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ]),
+
+        const SizedBox(height: 14),
+
+        _card([
+          _titleWithStar('Business / Storefront Photo'),
+          const SizedBox(height: 4),
+          _subtitle(
+              'Input an image URL, upload from gallery, or choose a preset for your storefront/clinic. This photo is shown on your live customer profile.'),
+          _reqNote(),
+          const SizedBox(height: 14),
+
+          // Live Photo Preview
+          if (_logoUrlCtrl.text.trim().isNotEmpty) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Stack(
+                alignment: Alignment.bottomRight,
+                children: [
+                  ImageUploadService.buildImage(
+                    _logoUrlCtrl.text.trim(),
+                    height: 160,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                      height: 140,
+                      color: const Color(0xFFF3F4F6),
+                      alignment: Alignment.center,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.broken_image_outlined,
+                              color: Color(0xFFBA1A1A), size: 36),
+                          const SizedBox(height: 6),
+                          Text('Invalid image link. Please provide a working URL.',
+                              style: GoogleFonts.poppins(
+                                  fontSize: 12, color: const Color(0xFFBA1A1A))),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Container(
+                    margin: const EdgeInsets.all(8),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.7),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.check_circle, color: Color(0xFF4ADE80), size: 14),
+                        const SizedBox(width: 4),
+                        Text('Active Business Photo',
+                            style: GoogleFonts.poppins(
+                                fontSize: 11,
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ] else ...[
+            Container(
+              height: 120,
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF9FAFB),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: const Color(0xFFBA1A1A).withValues(alpha: 0.35),
+                  style: BorderStyle.solid,
+                  width: 1.5,
+                ),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.add_photo_alternate_outlined,
+                      size: 36, color: Color(0xFFBA1A1A)),
+                  const SizedBox(height: 6),
+                  Text('No business photo added yet',
+                      style: GoogleFonts.poppins(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: const Color(0xFF1B1C1C))),
+                  Text('Mandatory to list on TokenX across Chhattisgarh',
+                      style: GoogleFonts.poppins(
+                          fontSize: 11, color: const Color(0xFF737685))),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+
+          // Gallery Upload Button
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _isUploadingPhoto
+                  ? null
+                  : () async {
+                      setState(() => _isUploadingPhoto = true);
+                      try {
+                        final pickedUrl =
+                            await ImageUploadService.pickAndUploadImage();
+                        if (pickedUrl != null &&
+                            pickedUrl.isNotEmpty &&
+                            mounted) {
+                          setState(() {
+                            _logoUrlCtrl.text = pickedUrl;
+                          });
+                        }
+                      } finally {
+                        if (mounted) setState(() => _isUploadingPhoto = false);
+                      }
+                    },
+              icon: _isUploadingPhoto
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Color(0xFF001F5C),
+                      ),
+                    )
+                  : const Icon(Icons.photo_library_outlined,
+                      size: 18, color: Color(0xFF001F5C)),
+              label: Text(
+                _isUploadingPhoto
+                    ? 'Uploading Photo...'
+                    : 'Upload Photo from Gallery',
+                style: GoogleFonts.poppins(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                  color: const Color(0xFF001F5C),
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                    vertical: 12, horizontal: 16),
+                side: const BorderSide(
+                    color: Color(0xFF001F5C), width: 1.5),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              const Expanded(child: Divider(color: Color(0xFFE5E7EB))),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Text('OR ENTER IMAGE URL',
+                    style: GoogleFonts.poppins(
+                        fontSize: 10,
+                        color: const Color(0xFF9CA3AF),
+                        fontWeight: FontWeight.bold)),
+              ),
+              const Expanded(child: Divider(color: Color(0xFFE5E7EB))),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          _lbl('Business Photo Link / Direct URL', req: true),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _logoUrlCtrl,
+                  onChanged: (_) => setState(() {}),
+                  decoration: _dec(hint: 'https://... image link or pick preset below')
+                      .copyWith(
+                    prefixIcon: const Icon(Icons.link, size: 20, color: Color(0xFF737685)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filledTonal(
+                icon: const Icon(Icons.content_paste, size: 20),
+                tooltip: 'Paste from clipboard',
+                onPressed: () async {
+                  final data = await Clipboard.getData(Clipboard.kTextPlain);
+                  if (data?.text != null && data!.text!.trim().isNotEmpty) {
+                    setState(() {
+                      _logoUrlCtrl.text = data.text!.trim();
+                    });
+                  }
+                },
+              ),
+              if (_logoUrlCtrl.text.isNotEmpty)
+                IconButton(
+                  icon: const Icon(Icons.clear, size: 20),
+                  onPressed: () => setState(() => _logoUrlCtrl.clear()),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          Text('Or choose a verified business preset:',
+              style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF4B5563))),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: (_categoryPhotoPresets[_selectedCategory] ??
+                    _categoryPhotoPresets['Other']!)
+                .map((preset) {
+              final isSelected = _logoUrlCtrl.text.trim() == preset['url'];
+              return InkWell(
+                onTap: () {
+                  setState(() {
+                    _logoUrlCtrl.text = preset['url']!;
+                  });
+                },
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? const Color(0xFF001F5C)
+                        : const Color(0xFFF3F4F6),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: isSelected
+                          ? const Color(0xFF001F5C)
+                          : const Color(0xFFE5E7EB),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        isSelected ? Icons.check : Icons.photo_library_outlined,
+                        size: 14,
+                        color: isSelected ? Colors.white : const Color(0xFF374151),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        preset['label']!,
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          fontWeight:
+                              isSelected ? FontWeight.bold : FontWeight.w500,
+                          color: isSelected ? Colors.white : const Color(0xFF374151),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ]),
+        const SizedBox(height: 80),
+      ]),
+    );
+  }
+
+  // -- Step 2: Services & Pricing ---------------------------------------------
+  Widget _step2() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+      child: Column(children: [
+        _card([
+          _titleWithStar('Services You Offer'),
+          _subtitle(
+              'Add your own services by typing below. At least 1 service is compulsory.'),
+          _reqNote(),
+          const SizedBox(height: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _manualServiceCtrl,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.done,
+                  onChanged: (_) => setState(() {}),
+                  onSubmitted: (_) => _addManualService(showFeedback: true),
+                  decoration: _dec(
+                    hint: _serviceHintForCategory(),
+                    icon: Icons.design_services_outlined,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 48,
+                child: ElevatedButton.icon(
+                  onPressed: () => _addManualService(showFeedback: true),
+                  icon: const Icon(Icons.add, size: 18, color: Colors.white),
+                  label: Text(
+                    'Add',
+                    style: GoogleFonts.poppins(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF0052CC),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    elevation: 0,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          if (_selectedServices.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF9FAFB),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFE5E7EB)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.info_outline,
+                      size: 18, color: Color(0xFF9CA3AF)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'No services added yet. Type a service name above and tap Add.',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        color: const Color(0xFF6B7280),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _selectedServices.map((s) {
+                return Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0052CC).withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                        color: const Color(0xFF0052CC).withValues(alpha: 0.4)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          s,
+                          style: GoogleFonts.poppins(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF0052CC),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        onTap: () =>
+                            setState(() => _selectedServices.remove(s)),
+                        child: Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            color:
+                                const Color(0xFF0052CC).withValues(alpha: 0.15),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.close,
+                            size: 14,
+                            color: Color(0xFF0052CC),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF059669).withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(children: [
+                const Icon(Icons.check_circle_outline,
+                    color: Color(0xFF059669), size: 16),
+                const SizedBox(width: 8),
+                Text(
+                    '${_selectedServices.length} service${_selectedServices.length > 1 ? 's' : ''} added',
+                    style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        color: const Color(0xFF059669),
+                        fontWeight: FontWeight.w600)),
+              ]),
+            ),
+          ],
+        ]),
+
+        const SizedBox(height: 14),
+
+        _card([
+          _title('Pricing & Payment'),
+          const SizedBox(height: 14),
+
+          _lbl('Consultation / Service Fee (₹)', req: true),
+          _tf(_feeCtrl,
+              hint: '0  (enter 0 if free)',
+              icon: Icons.currency_rupee,
+              kb: TextInputType.number),
+          const SizedBox(height: 6),
+          Text('This fee is shown to customers on your profile.',
+              style: GoogleFonts.poppins(
+                  fontSize: 11, color: const Color(0xFF9CA3AF))),
+        ]),
+        const SizedBox(height: 80),
+      ]),
+    );
+  }
+
+  // -- Step 3: Location & Hours -----------------------------------------------
+  Widget _step3() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+      child: Column(children: [
+        _card([
+          _title('Clinic / Service Address'),
+          _subtitle('Shown to customers so they can locate you.'),
+          _reqNote(),
+          const SizedBox(height: 14),
+          _lbl('Full Address', req: true),
+          AddressAutocompleteField(
+            controller: _addressCtrl,
+            label: '',
+            hint: 'e.g., 12, Shankar Nagar, Raipur or Civic Centre, Bhilai',
+            maxLines: 2,
+            onPlaceSelected: (result) {
+              setState(() {
+                _addressCtrl.text = result.displayName;
+                if (result.city != null && result.city!.trim().isNotEmpty) {
+                  _cityCtrl.text = formatCityName(result.city!.trim());
+                } else {
+                  final detected = extractCityName(result.displayName);
+                  if (detected.isNotEmpty) {
+                    _cityCtrl.text = formatCityName(detected);
+                  }
+                }
+                _selectedLat = result.latitude;
+                _selectedLng = result.longitude;
+              });
+            },
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _isDetectingLocation ? null : _detectCurrentGpsLocation,
+              icon: _isDetectingLocation
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.my_location, size: 18, color: Color(0xFF0052CC)),
+              label: Text(
+                _isDetectingLocation ? 'Detecting Location...' : 'Use Current GPS Location',
+                style: GoogleFonts.poppins(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: const Color(0xFF0052CC),
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: Color(0xFF0052CC)),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ),
+          if (_selectedLat != null && _selectedLng != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFECFDF5),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFF10B981)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.check_circle, size: 18, color: Color(0xFF10B981)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Business pinned on map: ${_selectedLat!.toStringAsFixed(4)}, ${_selectedLng!.toStringAsFixed(4)}',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: const Color(0xFF065F46),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ]),
+
+        const SizedBox(height: 14),
+
+        _card([
+          _title('Working Hours'),
+          _subtitle('Let customers know when you are available.'),
+          const SizedBox(height: 14),
+
+          Row(children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _lbl('Opens At', req: false),
+                  Row(children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [TimeTextInputFormatter()],
+                        onChanged: (v) => _startTime = v,
+                        decoration: _dec(hint: '09:00'),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      flex: 2,
+                      child: DropdownButtonFormField<String>(
+                        value: _startAmPm,
+                        isExpanded: true,
+                        decoration: _dec(hint: '').copyWith(
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 4, vertical: 14)),
+                        items: const [
+                          DropdownMenuItem(value: 'AM', child: Text('AM')),
+                          DropdownMenuItem(value: 'PM', child: Text('PM')),
+                        ],
+                        onChanged: (v) =>
+                            setState(() => _startAmPm = v ?? 'AM'),
+                      ),
+                    ),
+                  ]),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _lbl('Closes At', req: false),
+                  Row(children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [TimeTextInputFormatter()],
+                        onChanged: (v) => _endTime = v,
+                        decoration: _dec(hint: '06:00'),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      flex: 2,
+                      child: DropdownButtonFormField<String>(
+                        value: _endAmPm,
+                        isExpanded: true,
+                        decoration: _dec(hint: '').copyWith(
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 4, vertical: 14)),
+                        items: const [
+                          DropdownMenuItem(value: 'AM', child: Text('AM')),
+                          DropdownMenuItem(value: 'PM', child: Text('PM')),
+                        ],
+                        onChanged: (v) =>
+                            setState(() => _endAmPm = v ?? 'PM'),
+                      ),
+                    ),
+                  ]),
+                ],
+              ),
+            ),
+          ]),
+        ]),
+
+        const SizedBox(height: 14),
+
+        _card([
+          _title('About You'),
+          _subtitle('Optional — helps build trust with new patients/customers.'),
+          const SizedBox(height: 14),
+          _lbl('Short Bio', req: false),
+          TextField(
+            controller: _bioCtrl,
+            maxLines: 4,
+            decoration: _dec(
+                hint: 'Tell customers about your experience and speciality...'),
+          ),
+        ]),
+
+        const SizedBox(height: 80),
+      ]),
+    );
+  }
+
+  // -- Bottom nav bar ---------------------------------------------------------
+  Widget _buildNav() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+              color: Colors.black.withOpacity(0.06),
+              blurRadius: 12,
+              offset: const Offset(0, -3))
+        ],
+      ),
+      child: Row(children: [
+        if (_currentStep > 0) ...[
+          Expanded(
+            flex: 2,
+            child: OutlinedButton(
+              onPressed: _back,
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                side: const BorderSide(color: Color(0xFFD1D5DB)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
+              ),
+              child: Text('Back',
+                  style: GoogleFonts.poppins(
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF374151))),
+            ),
+          ),
+          const SizedBox(width: 10),
+        ],
+        Expanded(
+          flex: 3,
+          child: ElevatedButton(
+            onPressed: _isSaving ? null : _next,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF0052CC),
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
+              elevation: 0,
+            ),
+            child: _isSaving
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                        color: Colors.white, strokeWidth: 2))
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                          _currentStep == 2 ? 'Submit Profile' : 'Continue',
+                          style: GoogleFonts.poppins(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 15)),
+                      const SizedBox(width: 6),
+                      Icon(
+                          _currentStep == 2
+                              ? Icons.check_circle_outline
+                              : Icons.arrow_forward,
+                          color: Colors.white,
+                          size: 18),
+                    ],
+                  ),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  // -- Shared UI helpers ------------------------------------------------------
+
+  Widget _card(List<Widget> children) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+                color: Colors.black.withOpacity(0.05),
+                blurRadius: 8,
+                offset: const Offset(0, 2))
+          ],
+        ),
+        child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: children),
+      );
+
+  Widget _title(String t) => Text(t,
+      style: GoogleFonts.poppins(
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+          color: const Color(0xFF111827)));
+
+  Widget _titleWithStar(String t) => Text.rich(
+        TextSpan(
+          text: t,
+          style: GoogleFonts.poppins(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: const Color(0xFF111827),
+          ),
+          children: const [
+            TextSpan(
+              text: ' *',
+              style: TextStyle(
+                color: Color(0xFFDC2626),
+                fontWeight: FontWeight.w800,
+                fontSize: 18,
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _subtitle(String t) => Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text(t,
+          style: GoogleFonts.poppins(
+              fontSize: 12, color: const Color(0xFF6B7280))));
+
+  Widget _reqNote() => Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(children: [
+          Container(
+              width: 6,
+              height: 6,
+              decoration: const BoxDecoration(
+                  color: Color(0xFFBA1A1A), shape: BoxShape.circle)),
+          const SizedBox(width: 5),
+          Text('Required to continue',
+              style: GoogleFonts.poppins(
+                  fontSize: 10,
+                  color: const Color(0xFFBA1A1A),
+                  fontWeight: FontWeight.w500)),
+        ]),
+      );
+
+  Widget _lbl(String t, {bool req = false}) => Padding(
+        padding: const EdgeInsets.only(bottom: 6, top: 2),
+        child: Row(children: [
+          Flexible(
+            child: Text(t,
+                style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF374151))),
+          ),
+          if (req) ...[
+            const SizedBox(width: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFF6B6B).withOpacity(0.12),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text('Required',
+                  style: GoogleFonts.poppins(
+                      fontSize: 9,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFFBA1A1A),
+                      letterSpacing: 0.3)),
+            ),
+          ],
+        ]),
+      );
+
+  Widget _tf(TextEditingController ctrl,
+      {required String hint,
+      required IconData icon,
+      TextInputType kb = TextInputType.text}) {
+    return TextField(
+      controller: ctrl,
+      keyboardType: kb,
+      onChanged: (_) => setState(() {}),
+      decoration: _dec(hint: hint, icon: icon),
+    );
+  }
+
+  InputDecoration _dec({required String hint, IconData? icon}) =>
+      InputDecoration(
+        hintText: hint,
+        hintStyle:
+            GoogleFonts.poppins(fontSize: 13, color: const Color(0xFF9CA3AF)),
+        prefixIcon: icon != null
+            ? Icon(icon, size: 18, color: const Color(0xFF9CA3AF))
+            : null,
+        filled: true,
+        fillColor: const Color(0xFFF9FAFB),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: Color(0xFFE5E7EB))),
+        enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: Color(0xFFE5E7EB))),
+        focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide:
+                const BorderSide(color: Color(0xFF0052CC), width: 1.5)),
+      );
+
+  Widget _toggle(String label, IconData icon, bool sel, VoidCallback onTap) =>
+      Expanded(
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 10),
+            decoration: BoxDecoration(
+              color: sel
+                  ? const Color(0xFF0052CC).withOpacity(0.08)
+                  : const Color(0xFFF9FAFB),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: sel ? const Color(0xFF0052CC) : const Color(0xFFE5E7EB),
+                width: sel ? 1.5 : 1,
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon,
+                    size: 15,
+                    color: sel
+                        ? const Color(0xFF0052CC)
+                        : const Color(0xFF9CA3AF)),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(label,
+                      style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight:
+                              sel ? FontWeight.w700 : FontWeight.w500,
+                          color: sel
+                              ? const Color(0xFF0052CC)
+                              : const Color(0xFF6B7280)),
+                      overflow: TextOverflow.ellipsis),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  @override
+  void dispose() {
+    _pageCtrl.dispose();
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    _cityCtrl.dispose();
+    _logoUrlCtrl.dispose();
+    _manualServiceCtrl.dispose();
+    _feeCtrl.dispose();
+    _addressCtrl.dispose();
+    _bioCtrl.dispose();
+    super.dispose();
+  }
+}
+
+class _Cat {
+  final String name;
+  final IconData icon;
+  final Color color;
+  const _Cat(this.name, this.icon, this.color);
+}
+
+class TimeTextInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+      TextEditingValue oldValue, TextEditingValue newValue) {
+    if (oldValue.text.length > newValue.text.length) return newValue;
+    String d = newValue.text.replaceAll(RegExp(r'[^\d]'), '');
+    if (d.length > 4) d = d.substring(0, 4);
+    String f = d;
+    if (d.length >= 2) f = '${d.substring(0, 2)}:${d.substring(2)}';
+    return TextEditingValue(
+        text: f, selection: TextSelection.collapsed(offset: f.length));
+  }
+}
+
