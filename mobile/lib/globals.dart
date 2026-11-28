@@ -1,0 +1,203 @@
+import 'services/env_config.dart';
+import 'services/local_storage_helper.dart';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Global state for the TokenX prototype
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Possible values: 'Customer', 'Individual Service Provider'
+String selectedRole = 'Customer';
+
+// ── Customer profile fields ───────────────────────────────────────────────────
+// First name (populated from profile setup — used for greeting)
+String userName = '';
+
+// Full profile (populated from profile setup / edit profile)
+String userFullName = '';
+String userEmail = '';
+String userPhone = '';
+String userCity = '';
+String userUpiId = ''; // for payment
+
+// Saved addresses
+List<Map<String, String>> userSavedAddresses = [];
+
+// Active discovery / booking address (GPS or custom searched address)
+double activeSearchLat = 21.2514;
+double activeSearchLng = 81.6296;
+String activeSearchAddress = '';
+String activeSearchShortLabel = 'Detecting location...';
+bool isCustomSearchAddress = false;
+String activeBookingAddress = '';
+
+void setActiveSearchLocation({
+  required double lat,
+  required double lng,
+  required String address,
+  required String shortLabel,
+  required bool isCustom,
+}) {
+  activeSearchLat = lat;
+  activeSearchLng = lng;
+  activeSearchAddress = address;
+  activeSearchShortLabel = shortLabel;
+  isCustomSearchAddress = isCustom;
+  if (isCustom && address.trim().isNotEmpty) {
+    activeBookingAddress = address.trim();
+  }
+
+  // Persist to local storage immediately so subsequent app opens restore seamlessly
+  LocalStorageHelper.setString('active_search_lat', lat.toString());
+  LocalStorageHelper.setString('active_search_lng', lng.toString());
+  LocalStorageHelper.setString('active_search_address', address);
+  LocalStorageHelper.setString('active_search_short_label', shortLabel);
+  LocalStorageHelper.setString('active_search_is_custom', isCustom ? 'true' : 'false');
+}
+
+/// Pre-warms the active location from the locally persisted session cache
+Future<void> restoreCachedSearchLocation() async {
+  try {
+    final cachedLat = await LocalStorageHelper.getString('active_search_lat');
+    final cachedLng = await LocalStorageHelper.getString('active_search_lng');
+    final cachedAddress = await LocalStorageHelper.getString('active_search_address');
+    final cachedShortLabel = await LocalStorageHelper.getString('active_search_short_label');
+    final cachedIsCustom = await LocalStorageHelper.getString('active_search_is_custom');
+
+    if (cachedLat != null &&
+        cachedLng != null &&
+        cachedAddress != null &&
+        cachedShortLabel != null &&
+        cachedShortLabel.isNotEmpty) {
+      final lat = double.tryParse(cachedLat);
+      final lng = double.tryParse(cachedLng);
+      if (lat != null && lng != null && cachedAddress.isNotEmpty) {
+        activeSearchLat = lat;
+        activeSearchLng = lng;
+        activeSearchAddress = cachedAddress;
+        activeSearchShortLabel = cachedShortLabel;
+        isCustomSearchAddress = (cachedIsCustom == 'true');
+        return;
+      }
+    }
+
+    // Secondary fallback: if user profile has a city saved
+    final savedCity = await LocalStorageHelper.getString('user_city');
+    if (savedCity != null && savedCity.trim().isNotEmpty) {
+      activeSearchAddress = savedCity.trim();
+      activeSearchShortLabel = savedCity.trim();
+    }
+  } catch (_) {}
+}
+
+void resetActiveSearchToDefault() {
+  activeSearchLat = 21.2514;
+  activeSearchLng = 81.6296;
+  activeSearchAddress = 'Raipur, Chhattisgarh';
+  activeSearchShortLabel = 'Raipur (Current Area)';
+  isCustomSearchAddress = false;
+  activeBookingAddress = '';
+}
+
+// Preferences
+bool notificationsEnabled = true;
+bool emailNotificationsEnabled = true;
+String selectedLanguage = 'English (IN)';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TokenX Customer Booking Fee & Business UPI Configuration
+// Customers pay ONLY ₹20 token fee to TokenX; provider service fee is paid
+// directly to the provider via their QR/UPI on visit or work completion.
+// ─────────────────────────────────────────────────────────────────────────────
+const double kCustomerTokenFee = 20.0;
+const double kProviderMonthlySubscriptionFee = 499.0;
+const String kTokenxUpiId = '6267824420@ybl';
+const String kTokenxUpiName = 'TokenX';
+bool isProviderMembershipPaid = false;
+DateTime? providerMembershipExpiryDate;
+DateTime? providerMembershipPurchasedDate;
+String providerMembershipPlanName = 'TokenX Pro Partner';
+double providerMembershipPlanPrice = 499.0;
+List<Map<String, dynamic>> providerMembershipHistory = [];
+
+bool get isProviderMembershipActive {
+  if (!isProviderMembershipPaid) return false;
+  if (providerMembershipExpiryDate == null) return false;
+  return providerMembershipExpiryDate!.isAfter(DateTime.now());
+}
+
+int get providerMembershipDaysRemaining {
+  if (!isProviderMembershipActive || providerMembershipExpiryDate == null) return 0;
+  final now = DateTime.now();
+  if (now.isAfter(providerMembershipExpiryDate!)) return 0;
+  final today = DateTime(now.year, now.month, now.day);
+  final expiryDay = DateTime(
+    providerMembershipExpiryDate!.year,
+    providerMembershipExpiryDate!.month,
+    providerMembershipExpiryDate!.day,
+  );
+  final diff = expiryDay.difference(today).inDays;
+  return diff > 0 ? diff : (providerMembershipExpiryDate!.isAfter(now) ? 1 : 0);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DEVELOPMENT BYPASS: Set to true to skip auth screens (logo, login, OTP)
+// Set back to FALSE to restore full auth flow before production.
+// ─────────────────────────────────────────────────────────────────────────────
+const bool kDevelopmentAuthBypass = false;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// InsForge Dev Seed IDs
+// These correspond to the rows created by database/seed.sql
+// Replace with real auth user IDs before production.
+// ─────────────────────────────────────────────────────────────────────────────
+const String kDevCustomerId = '00000000-0000-0000-0000-000000000001';
+// This is the providers table ID for "Dr. Rajesh Verma Clinic" (individual provider seed row)
+const String kDevProviderId = '11111111-1111-1111-1111-111111111112';
+const String kDevProviderProfileId = '00000000-0000-0000-0000-000000000002';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Map Configuration
+// Provider-neutral. Change tile/geocoding/routing URLs here without touching UI.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Mapbox access token sourced from `--dart-define-from-file=../.env.local`.
+const String kMapboxAccessToken = EnvConfig.mapboxAccessToken;
+
+/// Mapbox vector and satellite styles.
+const String kMapboxStreetsStyleUrl =
+    'https://api.mapbox.com/styles/v1/mapbox/streets-v12?access_token=$kMapboxAccessToken';
+const String kMapboxSatelliteHybridStyleUrl =
+    'https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12?access_token=$kMapboxAccessToken';
+const String kMapboxOutdoorsStyleUrl =
+    'https://api.mapbox.com/styles/v1/mapbox/outdoors-v12?access_token=$kMapboxAccessToken';
+
+/// OpenStreetMap / OpenFreeMap style.
+const String kOpenFreeMapStyleUrl =
+    'https://tiles.openfreemap.org/styles/liberty';
+
+/// Active map style URL: OpenFreeMap Liberty for fast, guaranteed vector tile loading
+/// without Mapbox proprietary URI schemes.
+const String kMapStyleUrl = kOpenFreeMapStyleUrl;
+
+/// Attribution text required by Mapbox & OSM.
+const String kMapAttribution = '© Mapbox © OpenStreetMap contributors';
+
+/// Nominatim geocoding base URL. Public endpoint — dev/low traffic only.
+/// Rate-limited in app to ≤1 req/s via debounce + cache.
+/// For production, deploy self-hosted Nominatim or use a commercial geocoder.
+const String kGeocodingBaseUrl = 'https://nominatim.openstreetmap.org';
+
+/// OSRM routing base URL. Public demo endpoint — dev/low traffic only.
+/// For production, use Stadia Maps routing or self-hosted OSRM/Valhalla.
+const String kRoutingBaseUrl = 'https://router.project-osrm.org';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Realtime Tracking / GPS Configuration
+// ─────────────────────────────────────────────────────────────────────────────
+const int kGpsDistanceFilterMeters = 10;
+const int kGpsPublishIntervalSeconds = 3;
+const double kGpsMinAccuracyMeters = 50.0;
+
+const double kRouteMinMovementMeters = 50.0;
+const int kRouteMinIntervalSeconds = 10;
+const int kRouteMaxAgeSeconds = 120; // 2 minutes until marked stale
