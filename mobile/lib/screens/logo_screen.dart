@@ -36,6 +36,8 @@ class _LogoScreenState extends State<LogoScreen> {
       }
 
       Widget destination;
+      bool hasLocalSession = false;
+      String savedRole = 'Customer';
 
       try {
         // 1. Read persistent storage session keys first (instant disk file / memory read)
@@ -45,13 +47,13 @@ class _LogoScreenState extends State<LogoScreen> {
         final savedFullName = await LocalStorageHelper.getString('user_full_name') ?? '';
         final savedPhone = await LocalStorageHelper.getString('user_phone') ?? '';
         final savedCity = await LocalStorageHelper.getString('user_city') ?? '';
-        final savedRole = await LocalStorageHelper.getString('last_active_role') ?? 'Customer';
+        savedRole = await LocalStorageHelper.getString('last_active_role') ?? 'Customer';
 
         // An explicit sign-out sets is_logged_in = 'false'
         final isExplicitlyLoggedOut = (isLoggedIn == 'false');
 
         // A user is authenticated if local persistent credentials exist and user hasn't explicitly logged out
-        final hasLocalSession = !isExplicitlyLoggedOut && (
+        hasLocalSession = !isExplicitlyLoggedOut && (
           isLoggedIn == 'true' ||
           savedUserId.isNotEmpty ||
           savedEmail.isNotEmpty ||
@@ -59,9 +61,12 @@ class _LogoScreenState extends State<LogoScreen> {
           savedFullName.isNotEmpty
         );
 
-        // 2. Check Firebase Auth if not already authenticated via local store
-        User? fbUser = FirebaseAuth.instance.currentUser;
-        if (!hasLocalSession && fbUser == null && !isExplicitlyLoggedOut) {
+        // 2. Check Firebase Auth safely only if Firebase initialized
+        User? fbUser = AuthService.currentFirebaseUser;
+        if (!hasLocalSession &&
+            fbUser == null &&
+            !isExplicitlyLoggedOut &&
+            AuthService.isFirebaseReady) {
           try {
             fbUser = await FirebaseAuth.instance
                 .authStateChanges()
@@ -182,7 +187,17 @@ class _LogoScreenState extends State<LogoScreen> {
         }
       } catch (e) {
         debugPrint('LogoScreen session restoration error: $e');
-        destination = const HomeScreen();
+        if (hasLocalSession) {
+          destination = (savedRole == 'Individual Service Provider')
+              ? const ProviderDashboardScreen()
+              : const HomeScreen();
+        } else {
+          final hasSeen =
+              await LocalStorageHelper.getString('has_seen_onboarding');
+          destination = (hasSeen == 'true')
+              ? const RoleSelectionScreen()
+              : const OnboardingScreen();
+        }
       }
 
       // Ensure smooth splash screen display for at least 2000ms

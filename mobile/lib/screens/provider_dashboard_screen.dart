@@ -17,7 +17,6 @@ import 'dart:convert';
 import 'individual_current_job_screen.dart';
 import 'notifications_screen.dart';
 import 'individual_my_services_screen.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/auth_service.dart';
 import '../services/map_config.dart';
@@ -167,7 +166,7 @@ class _ProviderDashboardScreenState
       if (userPhone.isNotEmpty) {
         await LocalStorageHelper.setString('user_phone', userPhone);
       }
-      final uid = AuthService.currentUser?.id ?? FirebaseAuth.instance.currentUser?.uid;
+      final uid = AuthService.currentUser?.id ?? AuthService.currentFirebaseUser?.uid;
       if (uid != null && uid.isNotEmpty) {
         await LocalStorageHelper.setString('user_id', uid);
       }

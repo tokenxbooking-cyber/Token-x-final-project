@@ -3,7 +3,6 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import '../globals.dart' as g;
-import 'package:firebase_auth/firebase_auth.dart' as fb;
 import '../services/insforge_repository.dart';
 import '../services/auth_service.dart';
 import 'home_screen.dart';
@@ -34,7 +33,7 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
   }
 
   Future<void> _loadProfile() async {
-    final fbUser = fb.FirebaseAuth.instance.currentUser;
+    final fbUser = AuthService.currentFirebaseUser;
     if (fbUser != null) {
       if (g.userFullName.isEmpty && fbUser.displayName != null && fbUser.displayName!.isNotEmpty) {
         g.userFullName = fbUser.displayName!;
@@ -203,7 +202,7 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
 
                           // Save to InsForge DB
                           try {
-                            final currentUid = fb.FirebaseAuth.instance.currentUser?.uid ??
+                            final currentUid = AuthService.currentFirebaseUser?.uid ??
                                 AuthService.currentUser?.id ??
                                 g.kDevCustomerId;
                             await ProfileRepository().upsert(
@@ -554,7 +553,7 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
                     
                     try {
                       if (upi.isNotEmpty) {
-                        final currentUid = fb.FirebaseAuth.instance.currentUser?.uid ??
+                        final currentUid = AuthService.currentFirebaseUser?.uid ??
                             AuthService.currentUser?.id ??
                             g.kDevCustomerId;
                         await ProfileRepository().updateUpiId(currentUid, upi);

@@ -11,7 +11,6 @@ import 'provider_map_screen.dart';
 import 'live_queue_tracking_screen.dart';
 import '../services/insforge_repository.dart';
 import '../services/auth_service.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import '../globals.dart';
 import '../services/permissions_service.dart';
 import '../services/app_update_service.dart';
@@ -66,7 +65,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (userCity.isNotEmpty) {
         await LocalStorageHelper.setString('user_city', userCity);
       }
-      final uid = AuthService.currentUser?.id ?? FirebaseAuth.instance.currentUser?.uid;
+      final uid = AuthService.currentUser?.id ?? AuthService.currentFirebaseUser?.uid;
       if (uid != null && uid.isNotEmpty) {
         await LocalStorageHelper.setString('user_id', uid);
       }
@@ -85,7 +84,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final repo = BookingRepository();
       String? currentUid = AuthService.currentUser?.id ??
-          FirebaseAuth.instance.currentUser?.uid;
+          AuthService.currentFirebaseUser?.uid;
       if (currentUid == null || currentUid.isEmpty) {
         currentUid = await LocalStorageHelper.getString('user_id');
       }

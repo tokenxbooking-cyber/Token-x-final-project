@@ -13,7 +13,6 @@ import 'customer_profile_screen.dart';
 import 'notifications_screen.dart';
 import 'booking_detail_screen.dart';
 import 'live_queue_tracking_screen.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 
 class BookingHistoryScreen extends StatefulWidget {
   const BookingHistoryScreen({super.key});
@@ -40,7 +39,7 @@ class _BookingHistoryScreenState extends State<BookingHistoryScreen> {
 
   Future<List<dynamic>> _loadBookingsSafe() async {
     String? userId = AuthService.currentUser?.id ??
-        FirebaseAuth.instance.currentUser?.uid;
+        AuthService.currentFirebaseUser?.uid;
     if (userId == null || userId.isEmpty) {
       userId = await LocalStorageHelper.getString('user_id');
     }

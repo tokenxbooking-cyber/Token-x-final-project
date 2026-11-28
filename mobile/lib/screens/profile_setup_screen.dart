@@ -8,7 +8,6 @@ import '../services/auth_service.dart';
 import '../services/notification_service.dart';
 import '../services/whatsapp_service.dart';
 import '../services/local_storage_helper.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 
 class ProfileSetupScreen extends StatefulWidget {
   const ProfileSetupScreen({super.key});
@@ -420,7 +419,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
 
       // Always save to InsForge DB (with real user ID or dev fallback)
       final currentUid = AuthService.currentUser?.id ??
-          FirebaseAuth.instance.currentUser?.uid ??
+          AuthService.currentFirebaseUser?.uid ??
           kDevCustomerId;
 
       // Upsert profile in database
@@ -471,7 +470,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
         if (email.isNotEmpty) await LocalStorageHelper.setString('user_email', email);
         if (phone.isNotEmpty) await LocalStorageHelper.setString('user_phone', phone);
         if (city.isNotEmpty) await LocalStorageHelper.setString('user_city', city);
-        final uid = AuthService.currentUser?.id ?? FirebaseAuth.instance.currentUser?.uid;
+        final uid = AuthService.currentUser?.id ?? AuthService.currentFirebaseUser?.uid;
         if (uid != null && uid.isNotEmpty) {
           await LocalStorageHelper.setString('user_id', uid);
         }

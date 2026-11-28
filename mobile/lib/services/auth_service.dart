@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'crash_shield_service.dart';
@@ -12,8 +13,13 @@ import '../globals.dart';
 /// AuthService uses Firebase Auth for authentication, and syncs
 /// the JSON Web Token to InsForge for backend queries.
 class AuthService {
-  static final FirebaseAuth _auth = FirebaseAuth.instance;
+  static bool get isFirebaseReady => Firebase.apps.isNotEmpty;
+  static FirebaseAuth get _auth => FirebaseAuth.instance;
   static final InsForgeClient _client = InsForgeClient.instance;
+
+  /// Null-safe current Firebase user that will never throw `[core/not-initialized]`.
+  static User? get currentFirebaseUser =>
+      isFirebaseReady ? FirebaseAuth.instance.currentUser : null;
 
   // Sync Firebase user state to InsForgeClient
   static Future<void> _syncToInsForge(User? fbUser) async {
@@ -44,6 +50,13 @@ class AuthService {
         'auth_init',
         'GOOGLE_WEB_CLIENT_ID is not configured',
       );
+    }
+    if (!isFirebaseReady) {
+      CrashShieldService.instance.recordError(
+        'auth_init',
+        'Firebase not initialized — skipping Auth token sync',
+      );
+      return;
     }
     // Listen to token changes to keep InsForge synced
     _auth.idTokenChanges().listen((User? user) {
@@ -456,9 +469,13 @@ class AuthService {
   // ─── Sign Out ───────────────────────────────────────────────────────────────
 
   static Future<void> signOut() async {
-    await _auth.signOut();
+    if (isFirebaseReady) {
+      await _auth.signOut();
+    }
     // Also sign out from Google (google_sign_in v7)
-    await GoogleSignIn.instance.signOut();
+    try {
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {}
     await _syncToInsForge(null);
     try {
       await LocalStorageHelper.setString('is_logged_in', 'false');

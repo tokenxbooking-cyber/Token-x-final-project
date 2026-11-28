@@ -12,8 +12,11 @@ final providerRepositoryProvider = Provider<ProviderRepository>((ref) {
 
 // --- State Providers ---
 
-/// Stream of Firebase Auth state changes
+/// Stream of Firebase Auth state changes (safe when Firebase is uninitialized)
 final authStateProvider = StreamProvider<User?>((ref) {
+  if (!AuthService.isFirebaseReady) {
+    return Stream<User?>.value(null);
+  }
   return FirebaseAuth.instance.authStateChanges();
 });
 

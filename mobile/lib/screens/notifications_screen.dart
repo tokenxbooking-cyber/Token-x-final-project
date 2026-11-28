@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:firebase_auth/firebase_auth.dart' as fb;
 import '../services/auth_service.dart';
 import '../services/notification_service.dart';
 import '../globals.dart' as g;
@@ -25,7 +24,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       return g.kDevProviderId;
     }
     final uid = AuthService.currentUser?.id ??
-        fb.FirebaseAuth.instance.currentUser?.uid ??
+        AuthService.currentFirebaseUser?.uid ??
         (g.kDevelopmentAuthBypass ? g.kDevCustomerId : null) ??
         '00000000-0000-0000-0000-000000000001';
     return uid;

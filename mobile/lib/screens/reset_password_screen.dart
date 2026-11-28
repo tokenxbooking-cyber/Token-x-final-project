@@ -200,7 +200,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
           code: code,
           newPassword: newPassword,
         );
-      } else if (FirebaseAuth.instance.currentUser != null) {
+      } else if (AuthService.currentFirebaseUser != null) {
         // User is currently authenticated
         await AuthService.updatePassword(newPassword);
       } else {
