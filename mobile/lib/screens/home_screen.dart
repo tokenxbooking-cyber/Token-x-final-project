@@ -14,6 +14,7 @@ import '../services/auth_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../globals.dart';
 import '../services/permissions_service.dart';
+import '../services/app_update_service.dart';
 import '../widgets/coming_soon_dialog.dart';
 import '../widgets/consumer_safe_fallback.dart';
 import '../services/address_suggestions_service.dart';
@@ -43,6 +44,9 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initLocationAndPermissions();
+      if (mounted) {
+        AppUpdateService.instance.checkForUpdatesSafely(context);
+      }
     });
   }
 

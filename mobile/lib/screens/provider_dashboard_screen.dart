@@ -28,6 +28,7 @@ import 'login_screen.dart';
 import 'home_screen.dart';
 import 'role_selection_screen.dart';
 import '../services/permissions_service.dart';
+import '../services/app_update_service.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Mock data for the dashboard (used in dev bypass mode)
@@ -144,6 +145,9 @@ class _ProviderDashboardScreenState
     _fetchDashboardData();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       AppPermissionsService.instance.requestStartupPermissionsIfNeeded();
+      if (mounted) {
+        AppUpdateService.instance.checkForUpdatesSafely(context);
+      }
     });
     _pollingTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
       _fetchDashboardData();

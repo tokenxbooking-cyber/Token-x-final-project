@@ -41,7 +41,9 @@ mobile/.packages
 *.jks
 *.keystore
 *.p12
+*.base64.txt
 key.properties
+play-service-account.json
 firebase-debug.log*
 
 # IDE

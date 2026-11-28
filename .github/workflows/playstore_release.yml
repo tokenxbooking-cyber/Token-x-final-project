@@ -1,0 +1,178 @@
+name: TokenX Play Store & GitHub Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      play_track:
+        description: 'Google Play Console track to publish'
+        required: true
+        default: 'internal'
+        type: choice
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
+      play_status:
+        description: 'Play release status (use draft until first release is reviewed)'
+        required: true
+        default: 'completed'
+        type: choice
+        options:
+          - completed
+          - draft
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Secret hygiene check
+        run: |
+          if grep -rnE '(eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.|AIzaSy[A-Za-z0-9_-]{20,}|pk\.eyJ1[A-Za-z0-9._-]{20,}|[a-f0-9]{64})' mobile/lib mobile/android mobile/ios mobile/web; then
+            echo "ERROR: Hardcoded secret detected in tracked files."
+            exit 1
+          fi
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Install Flutter dependencies
+        working-directory: mobile
+        run: flutter pub get
+
+      - name: Static analysis
+        working-directory: mobile
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run unit and widget tests
+        working-directory: mobile
+        run: |
+          flutter test -r expanded \
+            test/crash_shield_test.dart \
+            test/provider_map_discovery_test.dart \
+            test/provider_profile_setup_test.dart \
+            test/nearby_providers_test.dart
+
+      - name: Assemble .env.local from GitHub Secrets
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          WASENDER_API_KEY: ${{ secrets.WASENDER_API_KEY }}
+          MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.FIREBASE_MESSAGING_SENDER_ID }}
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_AUTH_DOMAIN: ${{ secrets.FIREBASE_AUTH_DOMAIN }}
+          FIREBASE_STORAGE_BUCKET: ${{ secrets.FIREBASE_STORAGE_BUCKET }}
+          FIREBASE_MEASUREMENT_ID: ${{ secrets.FIREBASE_MEASUREMENT_ID }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$FIREBASE_API_KEY" ]; then
+            echo "ERROR: Missing required GitHub Secrets (SUPABASE_URL, FIREBASE_API_KEY, etc.)."
+            exit 1
+          fi
+          {
+            printf 'SUPABASE_URL=%s\n' "$SUPABASE_URL"
+            printf 'SUPABASE_ANON_KEY=%s\n' "$SUPABASE_ANON_KEY"
+            printf 'SUPABASE_SERVICE_ROLE_KEY=%s\n' "$SUPABASE_SERVICE_ROLE_KEY"
+            printf 'WASENDER_API_KEY=%s\n' "$WASENDER_API_KEY"
+            printf 'MAPBOX_ACCESS_TOKEN=%s\n' "$MAPBOX_ACCESS_TOKEN"
+            printf 'FIREBASE_API_KEY=%s\n' "$FIREBASE_API_KEY"
+            printf 'FIREBASE_APP_ID=%s\n' "$FIREBASE_APP_ID"
+            printf 'FIREBASE_MESSAGING_SENDER_ID=%s\n' "$FIREBASE_MESSAGING_SENDER_ID"
+            printf 'FIREBASE_PROJECT_ID=%s\n' "$FIREBASE_PROJECT_ID"
+            printf 'FIREBASE_AUTH_DOMAIN=%s\n' "$FIREBASE_AUTH_DOMAIN"
+            printf 'FIREBASE_STORAGE_BUCKET=%s\n' "$FIREBASE_STORAGE_BUCKET"
+            printf 'FIREBASE_MEASUREMENT_ID=%s\n' "$FIREBASE_MEASUREMENT_ID"
+            printf 'GOOGLE_WEB_CLIENT_ID=%s\n' "$GOOGLE_WEB_CLIENT_ID"
+          } > .env.local
+
+      - name: Configure Android release signing keystore
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "ERROR: Missing ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD secrets."
+            echo "Run .\mobile\scripts\create_upload_keystore.ps1 locally and add secrets to GitHub."
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > mobile/android/upload-keystore.jks
+          {
+            printf 'storePassword=%s\n' "$ANDROID_KEYSTORE_PASSWORD"
+            printf 'keyPassword=%s\n' "${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+            printf 'keyAlias=%s\n' "${ANDROID_KEY_ALIAS:-upload}"
+            printf 'storeFile=upload-keystore.jks\n'
+          } > mobile/android/key.properties
+
+      - name: Build signed Play Store App Bundle (.aab) and APK
+        working-directory: mobile
+        env:
+          REQUIRE_RELEASE_SIGNING: 'true'
+        run: |
+          flutter build appbundle --release --dart-define-from-file=../.env.local
+          flutter build apk --split-per-abi --dart-define-from-file=../.env.local
+          cp build/app/outputs/bundle/release/app-release.aab ../TokenX-playstore.aab
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../TokenX-arm64-v8a.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            TokenX-playstore.aab
+            TokenX-arm64-v8a.apk
+
+      - name: Check Google Play Service Account secret
+        id: play_check
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -n "$PLAY_JSON" ]; then
+            echo "$PLAY_JSON" > play-service-account.json
+            echo "has_play=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "PLAY_STORE_SERVICE_ACCOUNT_JSON not set — skipping Play Console upload (artifacts attached to GitHub Release)."
+            echo "has_play=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload App Bundle to Google Play Console
+        if: steps.play_check.outputs.has_play == 'true'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJson: play-service-account.json
+          packageName: com.tokenx.app
+          releaseFiles: TokenX-playstore.aab
+          track: ${{ inputs.play_track || 'internal' }}
+          status: ${{ inputs.play_status || 'completed' }}
+          inAppUpdatePriority: 2
+
+      - name: Cleanup sensitive CI temp files
+        if: always()
+        run: |
+          rm -f .env.local play-service-account.json mobile/android/upload-keystore.jks mobile/android/key.properties
