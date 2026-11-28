@@ -12,7 +12,11 @@ $androidDir = Join-Path $mobileDir 'android'
 $keystorePath = Join-Path $androidDir 'upload-keystore.jks'
 $keyPropsPath = Join-Path $androidDir 'key.properties'
 
-$keytool = (Get-Command keytool -ErrorAction SilentlyContinue)?.Source
+$keytool = $null
+$keytoolCmd = Get-Command keytool -ErrorAction SilentlyContinue
+if ($keytoolCmd) {
+    $keytool = $keytoolCmd.Source
+}
 if (-not $keytool) {
     $studioKeytool = 'C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe'
     if (Test-Path $studioKeytool) {

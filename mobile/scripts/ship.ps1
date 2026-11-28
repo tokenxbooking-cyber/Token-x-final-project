@@ -64,8 +64,12 @@ try {
     Write-Host "Version bumped -> $newVersion"
 
     Write-Host "`n[3/5] Verifying zero secrets before staging..."
+    $prevErrPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     $secretHits = git grep -n -E '(eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.|AIzaSy[A-Za-z0-9_-]{20,}|pk\.eyJ1[A-Za-z0-9._-]{20,}|[a-f0-9]{64})' -- mobile/lib mobile/android mobile/ios mobile/web
-    if ($LASTEXITCODE -eq 0 -and $secretHits) {
+    $grepExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevErrPref
+    if ($grepExit -eq 0 -and $secretHits) {
         throw "Blocked: potential hardcoded secret detected:`n$secretHits"
     }
 
