@@ -1,0 +1,184 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/models/provider_model.dart';
+import 'package:mobile/services/map_config.dart';
+
+ProviderModel _makeProvider({
+  required String id,
+  required String businessName,
+  required String category,
+  String city = 'Raipur',
+  String address = 'Main Road',
+  bool isActive = true,
+  bool isVerified = true,
+  bool isOpen = false,
+  bool tokensAvailable = true,
+  List<dynamic>? services,
+}) {
+  return ProviderModel(
+    id: id,
+    businessName: businessName,
+    category: category,
+    phone: '9999999999',
+    address: address,
+    latitude: 21.2514,
+    longitude: 81.6296,
+    isActive: isActive,
+    isVerified: isVerified,
+    city: city,
+    isOpen: isOpen,
+    tokensAvailable: tokensAvailable,
+    services: services,
+  );
+}
+
+void main() {
+  group('Map category marker styles', () {
+    test('every category color is unique and distinct from current location blue', () {
+      final colors = kMapCategoryLegend.map((s) => s.color).toSet();
+      final hexes = kMapCategoryLegend.map((s) => s.hexColor).toSet();
+
+      expect(colors.length, kMapCategoryLegend.length);
+      expect(hexes.length, kMapCategoryLegend.length);
+      expect(colors.contains(kCurrentLocationMarkerColor), isFalse);
+      expect(hexes.contains(kCurrentLocationMarkerHex), isFalse);
+    });
+
+    test('categoryStyleFor maps registered platform categories to expected colors', () {
+      expect(categoryStyleFor('Hospital'), kHospitalCategoryStyle);
+      expect(categoryStyleFor('Clinic / Doctor'), kClinicCategoryStyle);
+      expect(categoryStyleFor('Salon / Spa'), kSalonCategoryStyle);
+      expect(categoryStyleFor('Diagnostic Lab'), kDiagnosticsCategoryStyle);
+      expect(categoryStyleFor('Diagnostics'), kDiagnosticsCategoryStyle);
+      expect(categoryStyleFor('Electrician'), kTradeCategoryStyle);
+      expect(categoryStyleFor('Plumber & Repair'), kTradeCategoryStyle);
+      expect(categoryStyleFor('General Store'), kOtherCategoryStyle);
+    });
+  });
+
+  group('providerMatchesMapFilter', () {
+    final salon = _makeProvider(
+      id: 'salon-1',
+      businessName: 'swati salon',
+      category: 'Salon / Spa',
+      city: 'Manendragarh',
+      isActive: false,
+      isOpen: false,
+      tokensAvailable: false,
+    );
+    final clinic = _makeProvider(
+      id: 'clinic-1',
+      businessName: 'Care Clinic',
+      category: 'Clinic / Doctor',
+      isOpen: true,
+      tokensAvailable: true,
+    );
+    final lab = _makeProvider(
+      id: 'lab-1',
+      businessName: 'Metro Pathology',
+      category: 'Diagnostic Lab',
+      isOpen: true,
+      tokensAvailable: false,
+    );
+    final hospital = _makeProvider(
+      id: 'hosp-1',
+      businessName: 'City Hospital',
+      category: 'Hospital',
+    );
+    final electrician = _makeProvider(
+      id: 'elec-1',
+      businessName: 'Manas Sharma',
+      category: 'Electrician',
+    );
+
+    test('matches chip filters to canonical DB categories and availability', () {
+      expect(providerMatchesMapFilter(salon, 'All'), isTrue);
+      expect(providerMatchesMapFilter(electrician, 'All'), isTrue);
+
+      expect(providerMatchesMapFilter(salon, 'Salon'), isTrue);
+      expect(providerMatchesMapFilter(clinic, 'Salon'), isFalse);
+
+      expect(providerMatchesMapFilter(clinic, 'Clinic'), isTrue);
+      expect(providerMatchesMapFilter(hospital, 'Clinic'), isFalse);
+
+      expect(providerMatchesMapFilter(lab, 'Diagnostics'), isTrue);
+      expect(providerMatchesMapFilter(hospital, 'Hospital'), isTrue);
+
+      expect(providerMatchesMapFilter(clinic, 'Open Now'), isTrue);
+      expect(providerMatchesMapFilter(salon, 'Open Now'), isFalse);
+
+      expect(providerMatchesMapFilter(clinic, 'Tokens Available'), isTrue);
+      expect(providerMatchesMapFilter(lab, 'Tokens Available'), isFalse);
+    });
+  });
+
+  group('searchRegisteredProviders', () {
+    final swatiSalon = _makeProvider(
+      id: '6d194c78-9dc6-4846-b5bc-e16ec508e58e',
+      businessName: 'swati salon',
+      category: 'Salon / Spa',
+      city: 'Manendragarh',
+      address: 'Sh8, Manendragarh, 497442, India',
+      isActive: false,
+      services: const [
+        {'name': 'Haircut', 'price': 150},
+      ],
+    );
+    final manasElectrician = _makeProvider(
+      id: 'ed342ec7-4629-44fd-934e-1295d79df14e',
+      businessName: 'Manas Sharma',
+      category: 'Electrician',
+      city: 'raipur',
+      address: '12 sajan nagar',
+      services: const [
+        {'name': 'Wiring Check', 'price': 200},
+      ],
+    );
+    final citySalon = _makeProvider(
+      id: 'city-salon',
+      businessName: 'Royal Swati Beauty Hub',
+      category: 'Salon / Spa',
+      city: 'Bilaspur',
+      address: 'Link Road',
+    );
+
+    final all = [manasElectrician, citySalon, swatiSalon];
+
+    test('returns all providers when query is blank', () {
+      expect(searchRegisteredProviders(all, ''), equals(all));
+      expect(searchRegisteredProviders(all, '   '), equals(all));
+    });
+
+    test('matches registered providers case-insensitively and ranks prefix first', () {
+      final partial = searchRegisteredProviders(all, 'sw');
+      expect(partial.map((p) => p.id).toList(), [
+        swatiSalon.id,
+        citySalon.id,
+      ]);
+
+      final exactCaseDiff = searchRegisteredProviders(all, 'Swati salon');
+      expect(exactCaseDiff.single.id, swatiSalon.id);
+
+      final manas = searchRegisteredProviders(all, 'manas');
+      expect(manas.single.id, manasElectrician.id);
+    });
+
+    test('matches providers by service title, category, city, and address', () {
+      expect(
+        searchRegisteredProviders(all, 'Haircut').single.id,
+        swatiSalon.id,
+      );
+      expect(
+        searchRegisteredProviders(all, 'Electrician').single.id,
+        manasElectrician.id,
+      );
+      expect(
+        searchRegisteredProviders(all, 'Manendragarh').single.id,
+        swatiSalon.id,
+      );
+      expect(
+        searchRegisteredProviders(all, 'sajan nagar').single.id,
+        manasElectrician.id,
+      );
+    });
+  });
+}
