@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 import '../globals.dart' as g;
 import '../models/location_search_result.dart';
 import '../services/address_suggestions_service.dart';
-import '../services/permissions_service.dart';
+import '../services/location_service.dart';
+import 'location_guard_dialog.dart';
 
 /// Text field with debounced address search and a floating popup card
 /// listing similar matching addresses for one-tap auto-fill.
@@ -336,24 +336,14 @@ class _AddressPickerSheetContentState
 
   Future<void> _useCurrentGps() async {
     setState(() => _loadingGps = true);
-    final status =
-        await AppPermissionsService.instance.requestLocationPermission();
-    if (!status.isGranted && !status.isLimited) {
+    final permState = await LocationGuard.ensureLocationReady(
+      context,
+      reason:
+          'Turn on device location and grant location permission to detect your current address.',
+    );
+    if (!mounted) return;
+    if (permState != LocationPermissionState.granted) {
       setState(() => _loadingGps = false);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text(
-              'Location permission is required to detect your current address.'),
-          action: status.isPermanentlyDenied
-              ? SnackBarAction(
-                  label: 'Settings',
-                  onPressed: () =>
-                      AppPermissionsService.instance.openDeviceSettings(),
-                )
-              : null,
-        ),
-      );
       return;
     }
 

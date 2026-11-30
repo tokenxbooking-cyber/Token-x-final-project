@@ -17,6 +17,8 @@ import '../services/map_config.dart';
 import '../services/geocoding_service.dart';
 import '../services/image_upload_service.dart';
 import '../services/local_storage_helper.dart';
+import '../services/location_service.dart';
+import '../widgets/location_guard_dialog.dart';
 import '../data/services_data.dart';
 
 class ProviderProfileSetupScreen extends StatefulWidget {
@@ -170,26 +172,40 @@ class _ProviderProfileSetupScreenState
   Future<void> _detectCurrentGpsLocation() async {
     setState(() => _isDetectingLocation = true);
     try {
-      final perm = await Geolocator.requestPermission();
-      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
-        _err('Location permission denied. Please grant permission in device Settings.');
+      final permState = await LocationGuard.ensureLocationReady(
+        context,
+        reason:
+            'Turn on device location and allow permission so TokenX can detect your business coordinates automatically.',
+      );
+      if (!mounted || permState != LocationPermissionState.granted) {
         return;
       }
+
       Position? pos;
       try {
         pos = await Geolocator.getLastKnownPosition();
       } catch (_) {}
-      pos ??= await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 5),
-        ),
-      );
+      try {
+        pos ??= await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 8),
+          ),
+        );
+      } catch (_) {
+        pos ??= await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.medium,
+            timeLimit: Duration(seconds: 5),
+          ),
+        );
+      }
 
       final reverse = await NominatimGeocodingService.instance.reverseGeocode(
         pos.latitude,
         pos.longitude,
       );
+      if (!mounted) return;
 
       setState(() {
         _selectedLat = pos!.latitude;
@@ -203,7 +219,7 @@ class _ProviderProfileSetupScreenState
       });
       _snack('✓ Location coordinates successfully captured!');
     } catch (e) {
-      _err('Could not fetch GPS location: $e');
+      if (mounted) _err('Could not fetch GPS location right now. Please try again.');
     } finally {
       if (mounted) setState(() => _isDetectingLocation = false);
     }

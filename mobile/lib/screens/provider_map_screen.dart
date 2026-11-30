@@ -20,6 +20,7 @@ import '../services/geocoding_service.dart';
 import '../services/location_service.dart';
 import '../services/map_config.dart';
 import '../models/location_search_result.dart';
+import '../widgets/location_guard_dialog.dart';
 import '../widgets/map/provider_bottom_sheet.dart';
 import 'service_selection_screen.dart';
 import '../data/services_data.dart';
@@ -182,16 +183,14 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
 
   // ── Location ─────────────────────────────────────────────────────────────
   Future<void> _initLocation() async {
-    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
-      if (mounted) _showLocationServiceDialog();
-      return;
-    }
-    final state = await _locationSvc.checkPermission();
-    if (state == LocationPermissionState.permanentlyDenied) {
-      _showPermissionBanner();
-      return;
-    }
+    if (!mounted) return;
+    final state = await LocationGuard.ensureLocationReady(
+      context,
+      reason:
+          'Turn on your device GPS location so TokenX can show your location mark on the map and calculate distance to nearby verified providers.',
+    );
+    if (!mounted || state != LocationPermissionState.granted) return;
+
     final loc = await _locationSvc.getCurrentLocation();
     if (mounted && loc != null) {
       setState(() => _userLocation = loc);
@@ -205,11 +204,13 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
 
   Future<void> _recenterOnUser() async {
     if (!mounted) return;
-    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
-      _showLocationServiceDialog();
-      return;
-    }
+    final state = await LocationGuard.ensureLocationReady(
+      context,
+      reason:
+          'Turn on your device GPS location to recenter the map on your current position.',
+    );
+    if (!mounted || state != LocationPermissionState.granted) return;
+
     setState(() => _locationLoading = true);
     final loc = await _locationSvc.getCurrentLocation();
     if (!mounted) return;
@@ -222,62 +223,6 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
         await _updateUserLocationMarker();
       }
     }
-  }
-
-  Future<void> _showLocationServiceDialog() async {
-    if (!mounted) return;
-    await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: const BoxDecoration(
-                color: Color(0xFFFFF3E0),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.location_off_rounded, color: Color(0xFFFF9800), size: 24),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Device Location Off',
-                style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.bold, color: const Color(0xFF1B1C1C)),
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          'Please turn on your device GPS location so TokenX can show your location mark on the map and calculate distance to nearby verified providers.',
-          style: GoogleFonts.poppins(fontSize: 13, color: const Color(0xFF555555), height: 1.4),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('Not Now', style: GoogleFonts.poppins(color: const Color(0xFF888888), fontWeight: FontWeight.w500)),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              await Geolocator.openLocationSettings();
-              Future.delayed(const Duration(seconds: 1), () {
-                if (mounted) _initLocation();
-              });
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF0052CC),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              elevation: 0,
-            ),
-            child: Text('Turn On Location', style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 13)),
-          ),
-        ],
-      ),
-    );
   }
 
   Future<void> _updateUserLocationMarker() async {
@@ -396,25 +341,6 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
         debugPrint('Could not add user location layer: $e');
       }
     }
-  }
-
-  void _showPermissionBanner() {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Location permission denied. Enable it in Settings to see nearby providers.',
-          style: GoogleFonts.poppins(fontSize: 13),
-        ),
-        action: SnackBarAction(
-          label: 'Settings',
-          onPressed: () async {
-            await Geolocator.openAppSettings();
-          },
-        ),
-        duration: const Duration(seconds: 6),
-      ),
-    );
   }
 
   // ── Load Providers ────────────────────────────────────────────────────────

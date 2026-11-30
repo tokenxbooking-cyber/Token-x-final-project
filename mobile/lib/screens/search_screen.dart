@@ -14,9 +14,11 @@ import '../widgets/coming_soon_dialog.dart';
 import '../globals.dart' as g;
 import '../services/insforge_repository.dart';
 import '../services/address_suggestions_service.dart';
+import '../services/location_service.dart';
 import '../services/map_config.dart';
 import '../models/provider_model.dart';
 import '../widgets/address_picker_sheet.dart';
+import '../widgets/location_guard_dialog.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
@@ -37,7 +39,18 @@ class _SearchScreenState extends State<SearchScreen> {
   void initState() {
     super.initState();
     _fetchProviders();
-    AddressSuggestionsService.instance.resolveAndSyncCurrentGps().then((res) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      if (!g.isCustomSearchAddress) {
+        final permState = await LocationGuard.ensureLocationReady(
+          context,
+          reason:
+              'Turn on device location so TokenX can find nearby providers around you.',
+        );
+        if (!mounted || permState != LocationPermissionState.granted) return;
+      }
+      final res =
+          await AddressSuggestionsService.instance.resolveAndSyncCurrentGps();
       if (res != null && mounted) {
         setState(() {});
       }

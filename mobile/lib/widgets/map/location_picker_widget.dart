@@ -12,6 +12,7 @@ import '../../services/geocoding_service.dart';
 import '../../services/location_service.dart';
 import '../../services/map_config.dart';
 import '../../globals.dart';
+import '../location_guard_dialog.dart';
 
 class LocationPickerWidget extends StatefulWidget {
   final String? initialAddress;
@@ -93,9 +94,26 @@ class _LocationPickerWidgetState extends State<LocationPickerWidget> {
 
   Future<void> _useCurrentLocation() async {
     setState(() => _isSearching = true);
+    final permState = await LocationGuard.ensureLocationReady(
+      context,
+      reason:
+          'Turn on device location and grant permission to pick your exact GPS spot on the map.',
+    );
+    if (!mounted) return;
+    if (permState != LocationPermissionState.granted) {
+      setState(() => _isSearching = false);
+      return;
+    }
     final loc = await _locationSvc.getCurrentLocation();
     if (loc == null || !mounted) {
-      setState(() => _isSearching = false);
+      if (mounted) {
+        setState(() => _isSearching = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not fetch GPS location right now. Please try again.'),
+          ),
+        );
+      }
       return;
     }
     final result = await _geocoder.reverseGeocode(loc.latitude, loc.longitude);

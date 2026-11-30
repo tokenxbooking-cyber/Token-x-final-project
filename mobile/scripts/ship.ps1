@@ -33,6 +33,7 @@ try {
             if ($LASTEXITCODE -ne 0) { throw 'flutter analyze failed.' }
             flutter test -r expanded --dart-define-from-file=$envFile `
                 test/crash_shield_test.dart `
+                test/location_guard_test.dart `
                 test/provider_map_discovery_test.dart `
                 test/provider_profile_setup_test.dart `
                 test/nearby_providers_test.dart

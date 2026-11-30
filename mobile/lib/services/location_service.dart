@@ -4,9 +4,9 @@
 // Uses maplibre_gl's LatLng throughout for consistency.
 
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
-import 'map_config.dart';
 
 // Re-export LatLng so callers can import from here if needed
 export 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
@@ -92,27 +92,39 @@ class GeolocatorLocationService implements LocationService {
     try {
       final state = await requestPermission();
       if (state != LocationPermissionState.granted) {
-        return LatLng(kDefaultCity.latitude, kDefaultCity.longitude);
+        return null;
       }
 
-      // 1. Try instant last known position first (<10ms)
-      try {
-        final lastPos = await Geolocator.getLastKnownPosition();
-        if (lastPos != null) {
-          return LatLng(lastPos.latitude, lastPos.longitude);
-        }
-      } catch (_) {}
+      // 1. Try instant last known position first (<10ms on native)
+      if (!kIsWeb) {
+        try {
+          final lastPos = await Geolocator.getLastKnownPosition();
+          if (lastPos != null) {
+            return LatLng(lastPos.latitude, lastPos.longitude);
+          }
+        } catch (_) {}
+      }
 
-      // 2. Fetch fresh position with 4-second timeout so it never hangs
-      final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-          timeLimit: Duration(seconds: 4),
-        ),
-      );
-      return LatLng(pos.latitude, pos.longitude);
+      // 2. Fetch fresh position (high accuracy first, then balanced fallback)
+      try {
+        final pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 8),
+          ),
+        );
+        return LatLng(pos.latitude, pos.longitude);
+      } catch (_) {
+        final fallbackPos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.medium,
+            timeLimit: Duration(seconds: 5),
+          ),
+        );
+        return LatLng(fallbackPos.latitude, fallbackPos.longitude);
+      }
     } catch (_) {
-      return LatLng(kDefaultCity.latitude, kDefaultCity.longitude);
+      return null;
     }
   }
 

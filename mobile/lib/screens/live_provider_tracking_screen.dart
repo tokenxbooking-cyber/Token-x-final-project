@@ -17,6 +17,7 @@ import '../services/location_service.dart';
 import '../services/routing_service.dart';
 import '../services/tracking_service.dart';
 import '../services/map_config.dart';
+import '../widgets/location_guard_dialog.dart';
 import 'chat_interface_screen.dart';
 
 class LiveProviderTrackingScreen extends StatefulWidget {
@@ -97,7 +98,14 @@ class _LiveProviderTrackingScreenState
 
   // ── Init ──────────────────────────────────────────────────────────────────
   Future<void> _initTracking() async {
-    final loc = await _locationSvc.getCurrentLocation();
+    final permState = await LocationGuard.ensureLocationReady(
+      context,
+      reason:
+          'Turn on device location so TokenX can show your live position alongside the provider.',
+    );
+    final loc = (permState == LocationPermissionState.granted)
+        ? await _locationSvc.getCurrentLocation()
+        : null;
     if (!mounted) return;
     setState(() => _userLatLng = loc);
 

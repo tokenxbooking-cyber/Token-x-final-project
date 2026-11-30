@@ -14,8 +14,10 @@ import '../services/auth_service.dart';
 import '../globals.dart';
 import '../services/permissions_service.dart';
 import '../services/app_update_service.dart';
+import '../services/location_service.dart';
 import '../widgets/coming_soon_dialog.dart';
 import '../widgets/consumer_safe_fallback.dart';
+import '../widgets/location_guard_dialog.dart';
 import '../services/address_suggestions_service.dart';
 import '../widgets/address_picker_sheet.dart';
 import '../services/map_config.dart';
@@ -74,7 +76,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _initLocationAndPermissions() async {
     await AppPermissionsService.instance.requestStartupPermissionsIfNeeded();
-    await AddressSuggestionsService.instance.resolveAndSyncCurrentGps();
+    if (!mounted) return;
+    final state = await LocationGuard.ensureLocationReady(
+      context,
+      reason:
+          'Turn on device location so TokenX can automatically detect your area and show nearby verified services.',
+    );
+    if (state == LocationPermissionState.granted) {
+      await AddressSuggestionsService.instance.resolveAndSyncCurrentGps();
+    }
     if (mounted) {
       setState(() {});
     }
