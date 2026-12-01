@@ -32,8 +32,9 @@ class AppPermissionsService {
     return requestAllEssentialPermissions();
   }
 
-  /// Requests Location, Notifications, and Photos/Storage sequentially via
-  /// native platform permission sheets.
+  /// Requests Location and Notifications sequentially via native platform
+  /// permission sheets. Photo uploads use the Android system Photo Picker,
+  /// avoiding unnecessary broad READ_MEDIA_IMAGES permission requests.
   Future<PermissionSummary> requestAllEssentialPermissions() async {
     if (kIsWeb) {
       return const PermissionSummary(
@@ -45,12 +46,11 @@ class AppPermissionsService {
 
     final locationStatus = await Permission.locationWhenInUse.request();
     final notificationStatus = await Permission.notification.request();
-    final storageStatus = await requestStoragePermission();
 
     return PermissionSummary(
       location: locationStatus,
       notification: notificationStatus,
-      storage: storageStatus,
+      storage: PermissionStatus.granted,
     );
   }
 
