@@ -165,8 +165,8 @@ class _BrowseCategoriesScreenState extends State<BrowseCategoriesScreen> {
                           children: [
                             const Divider(height: 1, color: Color(0xFFE4E2E1)),
                             ...subCat.services.map((service) {
-                              final isActive = AppServicesData.isCategoryOrServiceActive(service.title) ||
-                                  AppServicesData.isCategoryOrServiceActive(category.title);
+                              final isActive = !service.isComingSoon &&
+                                  AppServicesData.isCategoryOrServiceActive(service.title);
                               return ListTile(
                                 leading: CircleAvatar(
                                   radius: 18,
@@ -191,16 +191,16 @@ class _BrowseCategoriesScreenState extends State<BrowseCategoriesScreen> {
                                     ),
                                     if (!isActive)
                                       Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                         decoration: BoxDecoration(
                                           color: const Color(0xFFF3F4F6),
-                                          borderRadius: BorderRadius.circular(4),
+                                          borderRadius: BorderRadius.circular(6),
                                           border: Border.all(color: const Color(0xFFE5E7EB), width: 0.8),
                                         ),
                                         child: Text(
-                                          'Soon',
+                                          'Coming Soon',
                                           style: GoogleFonts.poppins(
-                                            fontSize: 9.5,
+                                            fontSize: 10,
                                             fontWeight: FontWeight.w600,
                                             color: const Color(0xFF6B7280),
                                           ),

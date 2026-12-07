@@ -580,7 +580,7 @@ class _BookingHistoryScreenState extends State<BookingHistoryScreen> {
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
-                      'Salon At Home',
+                      'Salon Booking',
                       style: GoogleFonts.poppins(
                         fontSize: 12,
                         color: const Color(0xFFDB2777),
