@@ -8,6 +8,7 @@ import '../services/insforge_repository.dart';
 import '../services/auth_service.dart';
 import '../services/local_storage_helper.dart';
 import '../globals.dart';
+import '../widgets/add_service_sheet.dart';
 
 class IndividualMyServicesScreen extends StatefulWidget {
   final String? providerId;
@@ -224,172 +225,34 @@ class _IndividualMyServicesScreenState
     );
   }
 
-  void _showAddEditServiceSheet({IndividualProviderServiceModel? service, int? index}) {
-    final nameCtrl = TextEditingController(text: service?.name ?? '');
-    final priceCtrl =
-        TextEditingController(text: service != null ? '${service.price.toInt()}' : '');
-    final durationCtrl = TextEditingController(
-        text: service != null ? '${service.durationMinutes}' : '30');
-    final descCtrl = TextEditingController(text: service?.description ?? '');
+  Future<void> _showAddEditServiceSheet({
+    IndividualProviderServiceModel? service,
+    int? index,
+  }) async {
+    final result = await showAddEditServiceDialog(
+      context,
+      existingService: service,
+    );
+    if (result == null || !mounted) return;
 
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    setState(() {
+      if (service != null && index != null) {
+        _services[index] = result;
+      } else {
+        _services.add(result);
+      }
+    });
+    await _saveServicesToDb();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          service == null
+              ? '✅ Service added and saved!'
+              : '✅ Service updated!',
+        ),
+        backgroundColor: const Color(0xFF059669),
       ),
-      builder: (context) {
-        return Padding(
-          padding: EdgeInsets.only(
-            top: 20,
-            left: 20,
-            right: 20,
-            bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    service == null ? 'Add New Service' : 'Edit Service',
-                    style: GoogleFonts.poppins(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: const Color(0xFF1B1C1C),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Service Name *',
-                  hintText: 'e.g., Full Home Wiring Inspection',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: priceCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Price (₹) *',
-                        hintText: 'e.g., 350',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      controller: durationCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Duration (mins)',
-                        hintText: '30',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: descCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Description (optional)',
-                  hintText: 'What is included in this service?',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton(
-                  onPressed: () async {
-                    if (nameCtrl.text.trim().isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Please enter service name')),
-                      );
-                      return;
-                    }
-                    final price = double.tryParse(priceCtrl.text) ?? 0.0;
-                    final duration = int.tryParse(durationCtrl.text) ?? 30;
-
-                    setState(() {
-                      if (service != null && index != null) {
-                        _services[index] = IndividualProviderServiceModel(
-                          id: service.id,
-                          name: nameCtrl.text.trim(),
-                          description: descCtrl.text.trim(),
-                          price: price,
-                          durationMinutes: duration,
-                          isAvailable: service.isAvailable,
-                          imageUrl: service.imageUrl,
-                          icon: service.icon,
-                          color: service.color,
-                        );
-                      } else {
-                        _services.add(
-                          IndividualProviderServiceModel(
-                            id: 'ips_${DateTime.now().millisecondsSinceEpoch}',
-                            name: nameCtrl.text.trim(),
-                            description: descCtrl.text.trim(),
-                            price: price,
-                            durationMinutes: duration,
-                            isAvailable: true,
-                            imageUrl: '',
-                            icon: Icons.design_services_outlined,
-                            color: const Color(0xFF0052CC),
-                          ),
-                        );
-                      }
-                    });
-                    final navigator = Navigator.of(context);
-                    final messenger = ScaffoldMessenger.of(context);
-                    await _saveServicesToDb();
-                    if (!mounted) return;
-                    navigator.pop();
-                    messenger.showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          service == null ? '✅ Service added and saved!' : '✅ Service updated!',
-                        ),
-                        backgroundColor: const Color(0xFF059669),
-                      ),
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF001F5C),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: Text(
-                    service == null ? 'Save Service' : 'Update Service',
-                    style: GoogleFonts.poppins(fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 

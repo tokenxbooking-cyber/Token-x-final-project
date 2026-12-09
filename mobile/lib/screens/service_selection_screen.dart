@@ -23,6 +23,44 @@ class ServiceSelectionScreen extends StatefulWidget {
     this.provider,
   });
 
+  /// Customers may only book slots for Today, Tomorrow, or Day After Tomorrow.
+  static List<Map<String, String>> buildAllowedBookingDates([DateTime? anchor]) {
+    final now = anchor ?? DateTime.now();
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    const shortLabels = ['Today', 'Tomorrow', 'Day After'];
+    const fullLabels = ['Today', 'Tomorrow', 'Day After Tomorrow'];
+
+    return List.generate(3, (i) {
+      final d = now.add(Duration(days: i));
+      final weekday = days[d.weekday - 1];
+      final month = months[d.month - 1];
+      return {
+        'label': shortLabels[i],
+        'fullLabel': fullLabels[i],
+        'day': weekday,
+        'date': '${d.day}',
+        'month': month,
+        'year': '${d.year}',
+        'shortDate': '${d.day} $month',
+        'full': '${fullLabels[i]} ($weekday, ${d.day} $month)',
+      };
+    });
+  }
+
   @override
   State<ServiceSelectionScreen> createState() => _ServiceSelectionScreenState();
 }
@@ -74,19 +112,7 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
   }
 
   void _initDates() {
-    final now = DateTime.now();
-    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    _dates = List.generate(7, (i) {
-      final d = now.add(Duration(days: i));
-      return {
-        'day': days[d.weekday - 1],
-        'date': '${d.day}',
-        'month': months[d.month - 1],
-        'year': '${d.year}',
-        'full': '${days[d.weekday - 1]}, ${d.day} ${months[d.month - 1]}',
-      };
-    });
+    _dates = ServiceSelectionScreen.buildAllowedBookingDates();
   }
 
   TimeOfDay? _parseTimeString(String? raw) {
@@ -819,17 +845,21 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            _provider?.services != null && _provider!.services!.isNotEmpty
-                                ? 'Select Service'
-                                : 'Service to Book',
-                            style: GoogleFonts.poppins(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF1B1C1C),
+                          Expanded(
+                            child: Text(
+                              _provider?.services != null && _provider!.services!.isNotEmpty
+                                  ? 'Select Service'
+                                  : 'Service to Book',
+                              style: GoogleFonts.poppins(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF1B1C1C),
+                              ),
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          if (_provider?.services != null && _provider!.services!.isNotEmpty)
+                          if (_provider?.services != null && _provider!.services!.isNotEmpty) ...[
+                            const SizedBox(width: 8),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                               decoration: BoxDecoration(
@@ -845,6 +875,7 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
                                 ),
                               ),
                             ),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 12),
@@ -1270,82 +1301,126 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
 
                       const SizedBox(height: 32),
                       
-                      // Select Date
-                      Text(
-                        'Select Date',
-                        style: GoogleFonts.poppins(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF1B1C1C),
-                        ),
+                      // Select Date (Restricted to Today, Tomorrow & Day After Tomorrow)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Select Date',
+                              style: GoogleFonts.poppins(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF1B1C1C),
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE3F2FD),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              'Next 3 days only',
+                              style: GoogleFonts.poppins(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF0052CC),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 16),
-                      
-                      SizedBox(
-                        height: 72,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: _dates.length,
-                          separatorBuilder: (context, index) => const SizedBox(width: 12),
-                          itemBuilder: (context, index) {
-                            final date = _dates[index];
-                            final isSelected = index == _selectedDateIndex;
-                            
-                            return GestureDetector(
-                              onTap: () {
-                                setState(() {
-                                  _selectedDateIndex = index;
-                                });
-                              },
-                              child: Container(
-                                width: 64,
-                                decoration: BoxDecoration(
-                                  color: isSelected ? const Color(0xFF0052CC) : Colors.white,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: isSelected ? const Color(0xFF0052CC) : const Color(0xFFC3C6D6),
+                      const SizedBox(height: 14),
+
+                      Row(
+                        children: List.generate(_dates.length, (index) {
+                          final date = _dates[index];
+                          final isSelected = index == _selectedDateIndex;
+
+                          return Expanded(
+                            child: Padding(
+                              padding: EdgeInsets.only(
+                                right: index < _dates.length - 1 ? 10 : 0,
+                              ),
+                              child: GestureDetector(
+                                onTap: () {
+                                  setState(() {
+                                    _selectedDateIndex = index;
+                                  });
+                                },
+                                child: Container(
+                                  height: 82,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    color: isSelected
+                                        ? const Color(0xFF0052CC)
+                                        : Colors.white,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: isSelected
+                                          ? const Color(0xFF0052CC)
+                                          : const Color(0xFFC3C6D6),
+                                    ),
+                                    boxShadow: isSelected
+                                        ? [
+                                            BoxShadow(
+                                              color: const Color(0xFF0052CC)
+                                                  .withValues(alpha: 0.3),
+                                              blurRadius: 8,
+                                              offset: const Offset(0, 4),
+                                            )
+                                          ]
+                                        : [
+                                            BoxShadow(
+                                              color: Colors.black
+                                                  .withValues(alpha: 0.04),
+                                              blurRadius: 8,
+                                              offset: const Offset(0, 2),
+                                            )
+                                          ],
                                   ),
-                                  boxShadow: isSelected
-                                      ? [
-                                          BoxShadow(
-                                            color: const Color(0xFF0052CC).withValues(alpha: 0.3),
-                                            blurRadius: 8,
-                                            offset: const Offset(0, 4),
-                                          )
-                                        ]
-                                      : [
-                                          BoxShadow(
-                                            color: Colors.black.withValues(alpha: 0.04),
-                                            blurRadius: 8,
-                                            offset: const Offset(0, 2),
-                                          )
-                                        ],
-                                ),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      date['day']!,
-                                      style: GoogleFonts.poppins(
-                                        fontSize: 12,
-                                        color: isSelected ? Colors.white.withValues(alpha: 0.8) : const Color(0xFF737685),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        date['label']!,
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: isSelected
+                                              ? Colors.white
+                                              : const Color(0xFF1B1C1C),
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      date['date']!,
-                                      style: GoogleFonts.poppins(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.w600,
-                                        color: isSelected ? Colors.white : const Color(0xFF1B1C1C),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        '${date['shortDate']} · ${date['day']}',
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w500,
+                                          color: isSelected
+                                              ? Colors.white
+                                                  .withValues(alpha: 0.85)
+                                              : const Color(0xFF737685),
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
-                            );
-                          },
-                        ),
+                            ),
+                          );
+                        }),
                       ),
                       
                       const SizedBox(height: 32),
@@ -1454,12 +1529,15 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            'Ratings & Reviews',
-                            style: GoogleFonts.poppins(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF1B1C1C),
+                          Expanded(
+                            child: Text(
+                              'Ratings & Reviews',
+                              style: GoogleFonts.poppins(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF1B1C1C),
+                              ),
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                           TextButton(
@@ -1615,7 +1693,8 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
                 child: ElevatedButton(
                   onPressed: () {
                     final selectedDate = _dates.isNotEmpty && _selectedDateIndex < _dates.length
-                        ? '${_dates[_selectedDateIndex]['day']} ${_dates[_selectedDateIndex]['date']}'
+                        ? (_dates[_selectedDateIndex]['full'] ??
+                            '${_dates[_selectedDateIndex]['day']} ${_dates[_selectedDateIndex]['date']}')
                         : 'Today';
                     final selectedTime = _times.isNotEmpty && _selectedTimeIndex < _times.length
                         ? _times[_selectedTimeIndex]['time'] as String

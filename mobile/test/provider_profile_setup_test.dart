@@ -91,8 +91,8 @@ void main() {
     expect(find.text('GF / BF Rental Booking'), findsNothing);
     expect(find.text('Plumber'), findsNothing);
 
-    // 4. Pricing fee remains, UPI ID section is completely removed
-    expect(find.text('Consultation / Service Fee (₹)'), findsOneWidget);
+    // 4. Global single fee input & UPI ID section are absent; per-service popup pricing is used
+    expect(find.text('Consultation / Service Fee (₹)'), findsNothing);
     expect(find.text('UPI ID for Payments'), findsNothing);
     expect(find.text('Customers can pay directly to this UPI ID.'), findsNothing);
 
@@ -105,17 +105,69 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pump(const Duration(milliseconds: 500));
 
-    // 6. Type a custom manual service and tap Add
-    final serviceInput = find.widgetWithText(
-      TextField,
-      'e.g., Haircut, Facial, Spa, Makeup',
+    // 6. Tap "Add Service" to open Profile-style popup and add first service with ₹250
+    await tester.tap(find.text('Add Service'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add New Service'), findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Service Name *'),
+      'Royal Haircut',
     );
-    await tester.enterText(serviceInput, 'Royal Haircut');
-    await tester.tap(find.text('Add'));
-    await tester.pump();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Price (₹) *'),
+      '250',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Description (optional)'),
+      'Haircut and wash',
+    );
+    await tester.tap(find.text('Save Service'));
+    await tester.pumpAndSettle();
 
     expect(find.text('Royal Haircut'), findsOneWidget);
-    expect(find.text('1 service added'), findsOneWidget);
+    expect(find.text('₹250'), findsOneWidget);
+
+    // 7. Add a second service with a DIFFERENT price (₹1500)
+    await tester.tap(find.text('Add Service'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Service Name *'),
+      'Bridal Makeup',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Price (₹) *'),
+      '1500',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Duration (mins)'),
+      '60',
+    );
+    await tester.tap(find.text('Save Service'));
+    await tester.pumpAndSettle();
+
+    // Both services keep their own distinct prices simultaneously
+    expect(find.text('Royal Haircut'), findsOneWidget);
+    expect(find.text('₹250'), findsOneWidget);
+    expect(find.text('Bridal Makeup'), findsOneWidget);
+    expect(find.text('₹1500'), findsOneWidget);
+    expect(find.text('60 mins'), findsOneWidget);
+    expect(find.text('2 services added with individual pricing'), findsOneWidget);
+
+    // 8. Edit first service price via popup dialog and confirm second service stays ₹1500
+    await tester.tap(find.byTooltip('Edit service').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Edit Service'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Price (₹) *'),
+      '300',
+    );
+    await tester.tap(find.text('Update Service'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('₹300'), findsOneWidget);
+    expect(find.text('₹250'), findsNothing);
+    expect(find.text('₹1500'), findsOneWidget);
 
     // Now Continue succeeds to Step 3 ("Location & Hours")
     await tester.tap(find.text('Continue'));

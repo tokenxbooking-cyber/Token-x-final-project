@@ -19,6 +19,8 @@ import '../services/image_upload_service.dart';
 import '../services/local_storage_helper.dart';
 import '../services/location_service.dart';
 import '../widgets/location_guard_dialog.dart';
+import '../widgets/add_service_sheet.dart';
+import '../data/individual_provider_data.dart';
 import '../data/services_data.dart';
 
 class ProviderProfileSetupScreen extends StatefulWidget {
@@ -123,9 +125,7 @@ class _ProviderProfileSetupScreenState
   };
 
   // Step 2
-  final Set<String> _selectedServices = {};
-  final _manualServiceCtrl = TextEditingController();
-  final _feeCtrl = TextEditingController();
+  final List<IndividualProviderServiceModel> _addedServices = [];
   bool _isUploadingPhoto = false;
 
   // Step 3
@@ -376,23 +376,50 @@ class _ProviderProfileSetupScreenState
           if (_logoUrlCtrl.text.isEmpty && provider['logo_url'] != null) {
             _logoUrlCtrl.text = provider['logo_url'].toString();
           }
-          if (_selectedServices.isEmpty && provider['services'] is List) {
+          if (_addedServices.isEmpty && provider['services'] is List) {
+            final fallbackFee =
+                double.tryParse(provider['fee']?.toString() ?? '') ?? 0.0;
             for (final item in (provider['services'] as List)) {
               if (item is Map &&
                   item['name'] != null &&
                   item['name'].toString().trim().isNotEmpty) {
-                _selectedServices.add(item['name'].toString().trim());
+                final m = Map<String, dynamic>.from(item);
+                final name = m['name'].toString().trim();
+                final rawPrice = m['fee'] ?? m['price'];
+                final price = rawPrice is num
+                    ? rawPrice.toDouble()
+                    : (double.tryParse(rawPrice?.toString() ?? '') ??
+                        fallbackFee);
+                final rawDur = m['duration'] ?? m['duration_minutes'];
+                final duration = rawDur is int
+                    ? rawDur
+                    : (int.tryParse(rawDur?.toString() ?? '') ?? 30);
+                _addedServices.add(
+                  IndividualProviderServiceModel(
+                    id: m['id']?.toString() ?? 'ips_${name.hashCode}',
+                    name: name,
+                    description: m['description']?.toString() ?? '',
+                    price: price,
+                    durationMinutes: duration > 0 ? duration : 30,
+                    isAvailable: (m['is_available'] ?? m['isAvailable']) != false,
+                    imageUrl: m['image_url']?.toString() ?? '',
+                    icon: Icons.design_services_outlined,
+                    color: const Color(0xFF0052CC),
+                  ),
+                );
               } else if (item is String && item.trim().isNotEmpty) {
-                _selectedServices.add(item.trim());
+                final name = item.trim();
+                _addedServices.add(
+                  IndividualProviderServiceModel(
+                    id: 'ips_${name.hashCode}',
+                    name: name,
+                    price: fallbackFee,
+                    durationMinutes: 30,
+                    icon: Icons.design_services_outlined,
+                    color: const Color(0xFF0052CC),
+                  ),
+                );
               }
-            }
-          }
-          if (_feeCtrl.text.isEmpty && provider['fee'] != null) {
-            final feeVal = double.tryParse(provider['fee'].toString()) ?? 0;
-            if (feeVal > 0) {
-              _feeCtrl.text = feeVal == feeVal.roundToDouble()
-                  ? feeVal.toInt().toString()
-                  : feeVal.toString();
             }
           }
           if (provider['bio'] != null && _bioCtrl.text.isEmpty) {
@@ -435,29 +462,41 @@ class _ProviderProfileSetupScreenState
     }
   }
 
-  /// Adds a manually typed service to [_selectedServices], guarding against blanks and duplicates.
-  void _addManualService({bool showFeedback = true}) {
-    final raw = _manualServiceCtrl.text.trim().replaceAll(RegExp(r'\s+'), ' ');
-    if (raw.isEmpty) {
-      if (showFeedback) {
-        _err('Please type a service name first');
-      }
-      return;
-    }
-    final exists = _selectedServices.any(
-      (s) => s.toLowerCase() == raw.toLowerCase(),
+  /// Opens the Profile-style popup dialog to add or edit a service with its own price & details.
+  Future<void> _openAddEditServicePopup({
+    IndividualProviderServiceModel? service,
+    int? index,
+  }) async {
+    final result = await showAddEditServiceDialog(
+      context,
+      existingService: service,
+      nameHint: _serviceHintForCategory(),
     );
-    if (exists) {
-      if (showFeedback) {
-        _snack('"$raw" is already added', isSuccess: false);
-      }
-      _manualServiceCtrl.clear();
+    if (result == null || !mounted) return;
+
+    final duplicateIndex = _addedServices.indexWhere(
+      (s) => s.name.toLowerCase() == result.name.toLowerCase(),
+    );
+    if (duplicateIndex != -1 && duplicateIndex != index) {
+      _snack('"${result.name}" is already added', isSuccess: false);
       return;
     }
+
     setState(() {
-      _selectedServices.add(raw);
-      _manualServiceCtrl.clear();
+      if (service != null && index != null) {
+        _addedServices[index] = result;
+      } else {
+        _addedServices.add(result);
+      }
     });
+  }
+
+  double get _baselineFee {
+    if (_addedServices.isEmpty) return 0.0;
+    final positive =
+        _addedServices.map((s) => s.price).where((p) => p > 0).toList();
+    if (positive.isEmpty) return _addedServices.first.price;
+    return positive.reduce((a, b) => a < b ? a : b);
   }
 
   bool get _step1Valid =>
@@ -468,7 +507,7 @@ class _ProviderProfileSetupScreenState
       !_isUploadingPhoto &&
       _logoUrlCtrl.text.trim().isNotEmpty;
 
-  bool get _step2Valid => _selectedServices.isNotEmpty;
+  bool get _step2Valid => _addedServices.isNotEmpty;
 
   void _next() {
     if (_currentStep == 0) {
@@ -501,9 +540,6 @@ class _ProviderProfileSetupScreenState
       }
     }
     if (_currentStep == 1) {
-      if (_manualServiceCtrl.text.trim().isNotEmpty) {
-        _addManualService(showFeedback: false);
-      }
       if (!_step2Valid) {
         _err('Compulsory: Please add at least one service');
         return;
@@ -539,9 +575,18 @@ class _ProviderProfileSetupScreenState
         // Postgres UUID columns accept the value without a 400 error.
         final profileUuid = firebaseUidToUuid(user.id);
 
-        final fee = double.tryParse(_feeCtrl.text) ?? 0.0;
-        final services = _selectedServices
-            .map((s) => {'name': s, 'fee': fee})
+        final fee = _baselineFee;
+        final services = _addedServices
+            .map((s) => {
+                  'id': s.id,
+                  'name': s.name,
+                  'description': s.description,
+                  'fee': s.price,
+                  'price': s.price,
+                  'duration': s.durationMinutes,
+                  'is_available': s.isAvailable,
+                  'image_url': s.imageUrl,
+                })
             .toList();
 
         // Phone: controller holds digits only; prefix +91 for storage
@@ -641,7 +686,10 @@ class _ProviderProfileSetupScreenState
       final isDoctorCategory = _selectedCategory == 'Clinic / Doctor' ||
           _selectedCategory == 'Hospital' ||
           _selectedCategory == 'Diagnostic Lab';
-      final needsKyc = isDoctorCategory || AppServicesData.requiresKyc(_selectedServices);
+      final needsKyc = isDoctorCategory ||
+          AppServicesData.requiresKyc(
+            _addedServices.map((s) => s.name).toSet(),
+          );
       if (needsKyc) {
         Navigator.push(
           context,
@@ -1606,59 +1654,40 @@ class _ProviderProfileSetupScreenState
         _card([
           _titleWithStar('Services You Offer'),
           _subtitle(
-              'Add your own services by typing below. At least 1 service is compulsory.'),
+              'Tap "+ Add Service" to fill each service\'s name, individual price, duration, and description.'),
           _reqNote(),
           const SizedBox(height: 14),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _manualServiceCtrl,
-                  textCapitalization: TextCapitalization.words,
-                  textInputAction: TextInputAction.done,
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: (_) => _addManualService(showFeedback: true),
-                  decoration: _dec(
-                    hint: _serviceHintForCategory(),
-                    icon: Icons.design_services_outlined,
-                  ),
+          SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: ElevatedButton.icon(
+              onPressed: () => _openAddEditServicePopup(),
+              icon: const Icon(Icons.add, size: 20, color: Colors.white),
+              label: Text(
+                'Add Service',
+                style: GoogleFonts.poppins(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
                 ),
               ),
-              const SizedBox(width: 8),
-              SizedBox(
-                height: 48,
-                child: ElevatedButton.icon(
-                  onPressed: () => _addManualService(showFeedback: true),
-                  icon: const Icon(Icons.add, size: 18, color: Colors.white),
-                  label: Text(
-                    'Add',
-                    style: GoogleFonts.poppins(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0052CC),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    elevation: 0,
-                  ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0052CC),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
+                elevation: 0,
               ),
-            ],
+            ),
           ),
           const SizedBox(height: 14),
-          if (_selectedServices.isEmpty)
+          if (_addedServices.isEmpty)
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
               decoration: BoxDecoration(
                 color: const Color(0xFFF9FAFB),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: const Color(0xFFE5E7EB)),
               ),
               child: Row(
@@ -1668,7 +1697,7 @@ class _ProviderProfileSetupScreenState
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'No services added yet. Type a service name above and tap Add.',
+                      'No services added yet. Tap "Add Service" above to add services with individual pricing.',
                       style: GoogleFonts.poppins(
                         fontSize: 12,
                         color: const Color(0xFF6B7280),
@@ -1679,56 +1708,128 @@ class _ProviderProfileSetupScreenState
               ),
             )
           else ...[
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _selectedServices.map((s) {
-                return Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF0052CC).withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                        color: const Color(0xFF0052CC).withValues(alpha: 0.4)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          s,
-                          style: GoogleFonts.poppins(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: const Color(0xFF0052CC),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      GestureDetector(
-                        onTap: () =>
-                            setState(() => _selectedServices.remove(s)),
-                        child: Container(
-                          padding: const EdgeInsets.all(2),
+            ..._addedServices.asMap().entries.map((entry) {
+              final idx = entry.key;
+              final s = entry.value;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                      color: const Color(0xFF0052CC).withValues(alpha: 0.25)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
                           decoration: BoxDecoration(
                             color:
-                                const Color(0xFF0052CC).withValues(alpha: 0.15),
-                            shape: BoxShape.circle,
+                                const Color(0xFF0052CC).withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(10),
                           ),
                           child: const Icon(
-                            Icons.close,
-                            size: 14,
+                            Icons.design_services_outlined,
                             color: Color(0xFF0052CC),
+                            size: 20,
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 12),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.name,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: const Color(0xFF1B1C1C),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Row(
+                                children: [
+                                  const Icon(Icons.schedule,
+                                      size: 13, color: Color(0xFF737685)),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '${s.durationMinutes} mins',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 11.5,
+                                      color: const Color(0xFF737685),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (s.description.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  s.description,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 11.5,
+                                    color: const Color(0xFF6B7280),
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              s.price == 0 ? 'Free' : '₹${s.price.toInt()}',
+                              style: GoogleFonts.poppins(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                color: const Color(0xFF0052CC),
+                              ),
+                            ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  constraints: const BoxConstraints(
+                                      minWidth: 32, minHeight: 32),
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(Icons.edit_outlined,
+                                      size: 18, color: Color(0xFF0052CC)),
+                                  tooltip: 'Edit service',
+                                  onPressed: () => _openAddEditServicePopup(
+                                    service: s,
+                                    index: idx,
+                                  ),
+                                ),
+                                IconButton(
+                                  constraints: const BoxConstraints(
+                                      minWidth: 32, minHeight: 32),
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(Icons.delete_outline,
+                                      size: 18, color: Color(0xFFBA1A1A)),
+                                  tooltip: 'Remove service',
+                                  onPressed: () => setState(
+                                      () => _addedServices.removeAt(idx)),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            }),
+            const SizedBox(height: 4),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
@@ -1740,7 +1841,7 @@ class _ProviderProfileSetupScreenState
                     color: Color(0xFF059669), size: 16),
                 const SizedBox(width: 8),
                 Text(
-                    '${_selectedServices.length} service${_selectedServices.length > 1 ? 's' : ''} added',
+                    '${_addedServices.length} service${_addedServices.length > 1 ? 's' : ''} added with individual pricing',
                     style: GoogleFonts.poppins(
                         fontSize: 12,
                         color: const Color(0xFF059669),
@@ -1749,22 +1850,18 @@ class _ProviderProfileSetupScreenState
             ),
           ],
         ]),
-
         const SizedBox(height: 14),
-
         _card([
-          _title('Pricing & Payment'),
-          const SizedBox(height: 14),
-
-          _lbl('Consultation / Service Fee (₹)', req: true),
-          _tf(_feeCtrl,
-              hint: '0  (enter 0 if free)',
-              icon: Icons.currency_rupee,
-              kb: TextInputType.number),
+          _title('How Pricing Works'),
           const SizedBox(height: 6),
-          Text('This fee is shown to customers on your profile.',
-              style: GoogleFonts.poppins(
-                  fontSize: 11, color: const Color(0xFF9CA3AF))),
+          Text(
+            'Each service you added above displays its own exact fee to customers. Customers pay your service fee directly to you via QR/UPI on visit.',
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              color: const Color(0xFF6B7280),
+              height: 1.5,
+            ),
+          ),
         ]),
         const SizedBox(height: 80),
       ]),
@@ -2221,8 +2318,6 @@ class _ProviderProfileSetupScreenState
     _phoneCtrl.dispose();
     _cityCtrl.dispose();
     _logoUrlCtrl.dispose();
-    _manualServiceCtrl.dispose();
-    _feeCtrl.dispose();
     _addressCtrl.dispose();
     _bioCtrl.dispose();
     super.dispose();

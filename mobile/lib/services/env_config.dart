@@ -37,6 +37,10 @@ class EnvConfig {
       String.fromEnvironment('GOOGLE_WEB_CLIENT_ID', defaultValue: '');
   static const String devTestPassword =
       String.fromEnvironment('DEV_TEST_PASSWORD', defaultValue: '');
+  static const String tokenxUpiId =
+      String.fromEnvironment('TOKENX_UPI_ID', defaultValue: '');
+  static const String tokenxUpiName =
+      String.fromEnvironment('TOKENX_UPI_NAME', defaultValue: '');
 
   static bool get hasSupabaseConfig =>
       supabaseUrl.isNotEmpty &&

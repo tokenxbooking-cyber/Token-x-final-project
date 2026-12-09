@@ -114,14 +114,16 @@ class _PaymentScreenState extends State<PaymentScreen> {
         if (!mounted) return;
         setState(() {
           _isProcessing = false;
-          _statusMessage = 'Payment failed. Please try again with another UPI app.';
+          _statusMessage =
+              'Payment could not be completed (some UPI apps block unverified personal UPI intents under NPCI Risk Policy). Try Google Pay / PhonePe or switch to a verified Merchant UPI / Payment Gateway.';
           _isError = true;
         });
       } else {
         if (!mounted) return;
         setState(() {
           _isProcessing = false;
-          _statusMessage = 'Payment was not completed. Please try again.';
+          _statusMessage =
+              'Payment was cancelled or blocked by the UPI app. Please retry or select another UPI app.';
           _isError = true;
         });
       }

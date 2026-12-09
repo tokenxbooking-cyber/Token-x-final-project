@@ -110,8 +110,10 @@ String selectedLanguage = 'English (IN)';
 // ─────────────────────────────────────────────────────────────────────────────
 const double kCustomerTokenFee = 20.0;
 const double kProviderMonthlySubscriptionFee = 499.0;
-const String kTokenxUpiId = '6267824420@ybl';
-const String kTokenxUpiName = 'TokenX';
+String get kTokenxUpiId =>
+    EnvConfig.tokenxUpiId.isNotEmpty ? EnvConfig.tokenxUpiId : '6267824420@ybl';
+String get kTokenxUpiName =>
+    EnvConfig.tokenxUpiName.isNotEmpty ? EnvConfig.tokenxUpiName : 'TokenX';
 bool isProviderMembershipPaid = false;
 DateTime? providerMembershipExpiryDate;
 DateTime? providerMembershipPurchasedDate;
