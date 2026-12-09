@@ -197,7 +197,7 @@ class _ProviderDashboardScreenState
         final now = DateTime.now();
 
         if (exp == null) {
-          exp = now.add(const Duration(days: 30));
+          exp = now.add(const Duration(days: kProviderSubscriptionDurationDays));
           await LocalStorageHelper.setString('provider_membership_expiry', exp.toIso8601String());
           await LocalStorageHelper.setString('provider_membership_paid', 'true');
         }
@@ -226,9 +226,9 @@ class _ProviderDashboardScreenState
             providerMembershipHistory.add({
               'id': 'MEM-${now.millisecondsSinceEpoch}',
               'plan': providerMembershipPlanName,
-              'amount': 499.0,
-              'purchased_at': exp.subtract(const Duration(days: 30)).toIso8601String(),
-              'valid_from': exp.subtract(const Duration(days: 30)).toIso8601String(),
+              'amount': kProviderAnnualSubscriptionFee,
+              'purchased_at': exp.subtract(const Duration(days: kProviderSubscriptionDurationDays)).toIso8601String(),
+              'valid_from': exp.subtract(const Duration(days: kProviderSubscriptionDurationDays)).toIso8601String(),
               'valid_until': exp.toIso8601String(),
               'status': 'ACTIVE',
               'payment_method': 'TokenX Pay',
@@ -253,12 +253,13 @@ class _ProviderDashboardScreenState
 
   Future<void> _recordMembershipActivation({
     required double amount,
+    int durationDays = kProviderSubscriptionDurationDays,
     String? promoCode,
     String? transactionRef,
     String? paymentMethod,
   }) async {
     final now = DateTime.now();
-    final expiry = now.add(const Duration(days: 30));
+    final expiry = now.add(Duration(days: durationDays));
 
     isProviderMembershipPaid = true;
     providerMembershipPurchasedDate = now;
@@ -3642,7 +3643,7 @@ class _ProviderDashboardScreenState
                                     shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(8)),
                                   ),
-                                  child: Text('Manage / Renew (₹499)',
+                                  child: Text('Manage / Renew (₹99/yr)',
                                       style: GoogleFonts.poppins(
                                           fontSize: 11, fontWeight: FontWeight.bold)),
                                 ),
@@ -3668,7 +3669,7 @@ class _ProviderDashboardScreenState
                     ),
                   ] else ...[
                     _profileMenuItem(Icons.workspace_premium_outlined,
-                        'TokenX Provider Subscription (₹499/mo)',
+                        'TokenX Provider Subscription (₹99/yr)',
                         const Color(0xFF7C3AED), () {
                       _showSubscriptionDialog();
                     }),
@@ -4330,8 +4331,8 @@ class _ProviderDashboardScreenState
                                 ),
                                 Text(
                                   _isMembershipActive
-                                      ? 'Active 30-day membership'
-                                      : 'Monthly platform subscription',
+                                      ? 'Active annual membership'
+                                      : 'Annual platform subscription',
                                   style: GoogleFonts.poppins(
                                       fontSize: 12, color: const Color(0xFF737685)),
                                 ),
@@ -4343,7 +4344,7 @@ class _ProviderDashboardScreenState
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Text(
-                                  '₹499',
+                                  '₹99',
                                   style: GoogleFonts.poppins(
                                     fontSize: 12,
                                     color: Colors.grey,
@@ -4362,7 +4363,7 @@ class _ProviderDashboardScreenState
                             )
                           else
                             Text(
-                              '₹499/mo',
+                              '₹99/yr',
                               style: GoogleFonts.poppins(
                                   fontSize: 18,
                                   fontWeight: FontWeight.bold,
@@ -4590,7 +4591,7 @@ class _ProviderDashboardScreenState
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  'Pay monthly subscription via TokenX Official Business Account',
+                                  'Pay annual subscription via TokenX Official Business Account',
                                   style: GoogleFonts.poppins(
                                       fontSize: 12, color: const Color(0xFF1E40AF)),
                                 ),
@@ -4620,8 +4621,8 @@ class _ProviderDashboardScreenState
                             isPromoApplied
                                 ? 'Claim 1 Month Free Membership'
                                 : (_isMembershipActive
-                                    ? 'Renew / Extend Membership (₹499)'
-                                    : 'Pay ₹499 via UPI App'),
+                                    ? 'Renew / Extend Membership (₹99/yr)'
+                                    : 'Pay ₹99/yr via UPI App'),
                             style: GoogleFonts.poppins(
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
@@ -4707,7 +4708,7 @@ class _ProviderDashboardScreenState
                                       fontSize: 18, fontWeight: FontWeight.bold),
                                 ),
                                 Text(
-                                  'TokenX Provider Plan (₹499/month)',
+                                  'TokenX Provider Plan (₹99/year)',
                                   style: GoogleFonts.poppins(
                                       fontSize: 12, color: const Color(0xFF737685)),
                                 ),
@@ -4719,7 +4720,7 @@ class _ProviderDashboardScreenState
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Text(
-                                  '₹499',
+                                  '₹99',
                                   style: GoogleFonts.poppins(
                                     fontSize: 12,
                                     color: Colors.grey,
@@ -4738,7 +4739,7 @@ class _ProviderDashboardScreenState
                             )
                           else
                             Text(
-                              '₹499/mo',
+                              '₹99/yr',
                               style: GoogleFonts.poppins(
                                   fontSize: 18,
                                   fontWeight: FontWeight.bold,
@@ -4755,7 +4756,7 @@ class _ProviderDashboardScreenState
                           border: Border.all(color: const Color(0xFFFCA5A5)),
                         ),
                         child: Text(
-                          'Providers cannot post their listing or go live to customers until the ₹499 monthly membership is paid. You cannot open your store until membership is active.',
+                          'Providers cannot post their listing or go live to customers until the ₹99/year membership is paid. You cannot open your store until membership is active.',
                           style: GoogleFonts.poppins(
                               fontSize: 12, color: const Color(0xFF991B1B), height: 1.4),
                         ),
@@ -4948,7 +4949,7 @@ class _ProviderDashboardScreenState
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  'Pay monthly subscription via TokenX Official Business Account',
+                                  'Pay annual subscription via TokenX Official Business Account',
                                   style: GoogleFonts.poppins(
                                       fontSize: 12, color: const Color(0xFF1E40AF)),
                                 ),
@@ -4977,7 +4978,7 @@ class _ProviderDashboardScreenState
                           label: Text(
                             isPromoApplied
                                 ? 'Claim 1 Month Free & Open Store'
-                                : 'Pay ₹499 & Open Store',
+                                : 'Pay ₹99/yr & Open Store',
                             style: GoogleFonts.poppins(
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
@@ -5043,8 +5044,8 @@ class _ProviderDashboardScreenState
                   const SizedBox(height: 2),
                   Text(
                     isExpired
-                        ? 'Your ₹499 Pro Membership has expired. Renew now to reopen your store and resume receiving bookings.'
-                        : 'Pay ₹499 membership fee to open your store & go live to customers across Chhattisgarh.',
+                        ? 'Your ₹99/yr Pro Membership has expired. Renew now to reopen your store and resume receiving bookings.'
+                        : 'Pay ₹99/yr membership fee to open your store & go live to customers across Chhattisgarh.',
                     style: GoogleFonts.poppins(
                         fontSize: 11, color: const Color(0xFFB91C1C)),
                   ),
@@ -5062,7 +5063,7 @@ class _ProviderDashboardScreenState
                     borderRadius: BorderRadius.circular(8)),
                 elevation: 0,
               ),
-              child: Text(isExpired ? 'Renew ₹499' : 'Pay ₹499',
+              child: Text(isExpired ? 'Renew ₹99' : 'Pay ₹99',
                   style: GoogleFonts.poppins(
                       fontSize: 11, fontWeight: FontWeight.bold)),
             ),
@@ -5154,6 +5155,7 @@ class _ProviderDashboardScreenState
     try {
       await _recordMembershipActivation(
         amount: 0.0,
+        durationDays: 30,
         promoCode: code,
         paymentMethod: 'Promo Code ($code)',
         transactionRef: 'PROMO-${DateTime.now().millisecondsSinceEpoch}',
@@ -5252,7 +5254,7 @@ class _ProviderDashboardScreenState
                       const SizedBox(width: 8),
                       Flexible(
                         child: Text(
-                          isPromo ? 'FREE (100% OFF)' : '₹499.00',
+                          isPromo ? 'FREE (100% OFF)' : '₹99.00/yr',
                           textAlign: TextAlign.end,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.bold, color: const Color(0xFF059669)),
@@ -5323,17 +5325,17 @@ class _ProviderDashboardScreenState
       final apps = await UpiPay.getInstalledUpiApplications();
       if (apps.isNotEmpty) {
         final response = await UpiPay.initiateTransaction(
-          amount: '499.00',
+          amount: kProviderAnnualSubscriptionFee.toStringAsFixed(2),
           app: apps.first.upiApplication,
           receiverName: kTokenxUpiName,
           receiverUpiAddress: kTokenxUpiId,
           transactionRef: txnRef,
-          transactionNote: 'TokenX Provider Monthly Plan',
+          transactionNote: 'TokenX Provider Annual Plan',
         );
         if (response.status == UpiTransactionStatus.success ||
             response.status == UpiTransactionStatus.submitted) {
           await _recordMembershipActivation(
-            amount: 499.0,
+            amount: kProviderAnnualSubscriptionFee,
             transactionRef: txnRef,
             paymentMethod: 'TokenX Pay',
           );
@@ -5344,7 +5346,7 @@ class _ProviderDashboardScreenState
       } else {
         // Fallback for emulator / devices without native UPI apps
         await _recordMembershipActivation(
-          amount: 499.0,
+          amount: kProviderAnnualSubscriptionFee,
           transactionRef: txnRef,
           paymentMethod: 'TokenX Pay',
         );
@@ -5583,7 +5585,8 @@ class _ProviderDashboardScreenState
                       )
                     else
                       ...providerMembershipHistory.map((h) {
-                        final amt = (h['amount'] as num?)?.toDouble() ?? 499.0;
+                        final amt = (h['amount'] as num?)?.toDouble() ??
+                            kProviderAnnualSubscriptionFee;
                         final status = h['status']?.toString() ?? 'ACTIVE';
                         final purchasedAtStr = h['purchased_at']?.toString();
                         DateTime? pDate = purchasedAtStr != null ? DateTime.tryParse(purchasedAtStr) : null;
@@ -5634,7 +5637,7 @@ class _ProviderDashboardScreenState
                                   Text(
                                     vDate != null
                                         ? 'Valid to: ${vDate.day} ${_monthName(vDate.month)} ${vDate.year}'
-                                        : '30 Days Validity',
+                                        : '1 Year Validity',
                                     style: GoogleFonts.poppins(
                                         fontSize: 11, color: const Color(0xFF059669)),
                                   ),
@@ -5695,7 +5698,7 @@ class _ProviderDashboardScreenState
                           borderRadius: BorderRadius.circular(12)),
                     ),
                     child: Text(
-                      'Manage / Renew Membership (₹499/mo)',
+                      'Manage / Renew Membership (₹99/yr)',
                       style: GoogleFonts.poppins(
                           color: Colors.white,
                           fontSize: 13,

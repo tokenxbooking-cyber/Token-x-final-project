@@ -465,14 +465,17 @@ class NotificationService {
   Future<void> notifySubscriptionActivated({
     required String providerId,
     required DateTime expiryDate,
-    double amount = 499.0,
+    double amount = kProviderAnnualSubscriptionFee,
   }) async {
     final dateStr = '${expiryDate.day}/${expiryDate.month}/${expiryDate.year}';
-    final amtText = amount == 0 ? 'Free Promo' : '₹${amount.toInt()}';
+    final amtText = amount == 0 ? 'Free Promo' : '₹${amount.toInt()}/yr';
+    final periodLabel = amount == 0
+        ? 'Pro Provider Promo Membership'
+        : 'Annual Pro Provider Membership';
     await createNotification(
       userId: providerId,
       title: 'TokenX Pro Membership Activated! 👑',
-      body: 'Your 30-day Pro Provider Membership ($amtText) is active until $dateStr. Your digital storefront & live queue are open to customers.',
+      body: 'Your $periodLabel ($amtText) is active until $dateStr. Your digital storefront & live queue are open to customers.',
       type: 'Payment',
       role: 'provider',
       metadata: {'action': 'membership_active', 'expiry': expiryDate.toIso8601String(), 'amount': amount},
@@ -489,7 +492,7 @@ class NotificationService {
     await createNotification(
       userId: providerId,
       title: 'Membership Expiring Soon! ⚠️',
-      body: 'Your TokenX Pro Membership expires in $daysLeft ${daysLeft == 1 ? "day" : "days"} (on $dateStr). Renew now for ₹499/mo to keep your store and queue live.',
+      body: 'Your TokenX Pro Membership expires in $daysLeft ${daysLeft == 1 ? "day" : "days"} (on $dateStr). Renew now for ₹${kProviderAnnualSubscriptionFee.toInt()}/yr to keep your store and queue live.',
       type: 'System',
       metadata: {'action': 'renew_membership', 'expiry': expiryDate.toIso8601String()},
     );
@@ -504,7 +507,7 @@ class NotificationService {
     await createNotification(
       userId: providerId,
       title: 'Membership Expired 🔴',
-      body: 'Your TokenX Pro Membership ended on $dateStr. Your storefront has been paused. Tap here to renew for ₹499/mo and resume receiving customer bookings.',
+      body: 'Your TokenX Pro Membership ended on $dateStr. Your storefront has been paused. Tap here to renew for ₹${kProviderAnnualSubscriptionFee.toInt()}/yr and resume receiving customer bookings.',
       type: 'System',
       metadata: {'action': 'renew_membership', 'expiry': expiryDate.toIso8601String()},
     );

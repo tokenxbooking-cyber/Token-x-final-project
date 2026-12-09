@@ -777,7 +777,7 @@ class _ProviderProfileSetupScreenState
                             Text(
                               isPromoApplied
                                   ? 'Promo FIRST20 applied · 1 Month Free'
-                                  : 'TokenX Provider Plan (₹499/month)',
+                                  : 'TokenX Provider Plan (₹99/year)',
                               style: GoogleFonts.poppins(
                                 fontSize: 12,
                                 color: isPromoApplied ? const Color(0xFF059669) : const Color(0xFF737685),
@@ -792,7 +792,7 @@ class _ProviderProfileSetupScreenState
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Text(
-                              '₹499',
+                              '₹99',
                               style: GoogleFonts.poppins(
                                 fontSize: 12,
                                 color: Colors.grey,
@@ -811,7 +811,7 @@ class _ProviderProfileSetupScreenState
                         )
                       else
                         Text(
-                          '₹499/mo',
+                          '₹99/yr',
                           style: GoogleFonts.poppins(fontSize: 17, fontWeight: FontWeight.bold, color: const Color(0xFF001F5C)),
                         ),
                     ],
@@ -825,7 +825,7 @@ class _ProviderProfileSetupScreenState
                       border: Border.all(color: const Color(0xFFFCA5A5)),
                     ),
                     child: Text(
-                      'Providers cannot post their listing or go live to customers until the ₹499 membership fee is paid. You cannot open the store until membership is active.',
+                      'Providers cannot post their listing or go live to customers until the ₹99/year membership fee is paid. You cannot open the store until membership is active.',
                       style: GoogleFonts.poppins(fontSize: 12, color: const Color(0xFF991B1B)),
                     ),
                   ),
@@ -997,7 +997,7 @@ class _ProviderProfileSetupScreenState
                       },
                       icon: Icon(isPromoApplied ? Icons.card_giftcard : Icons.payment, color: Colors.white),
                       label: Text(
-                        isPromoApplied ? 'Claim 1 Month Free & Post Live' : 'Pay ₹499 & Post Listing Live',
+                        isPromoApplied ? 'Claim 1 Month Free & Post Live' : 'Pay ₹99/yr & Post Listing Live',
                         style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
                       ),
                       style: ElevatedButton.styleFrom(
@@ -1032,7 +1032,7 @@ class _ProviderProfileSetupScreenState
   Future<void> _payMembershipAndGoLive() async {
     isProviderMembershipPaid = true;
     final now = DateTime.now();
-    final expiry = now.add(const Duration(days: 30));
+    final expiry = now.add(const Duration(days: kProviderSubscriptionDurationDays));
     providerMembershipExpiryDate = expiry;
     providerMembershipPurchasedDate = now;
     final txnRef = 'SUB-${now.millisecondsSinceEpoch}';
@@ -1044,7 +1044,7 @@ class _ProviderProfileSetupScreenState
       {
         'id': 'MEM-${now.millisecondsSinceEpoch}',
         'plan': providerMembershipPlanName,
-        'amount': 499.0,
+        'amount': kProviderAnnualSubscriptionFee,
         'purchased_at': now.toIso8601String(),
         'valid_from': now.toIso8601String(),
         'valid_until': expiry.toIso8601String(),
@@ -1060,7 +1060,7 @@ class _ProviderProfileSetupScreenState
       await NotificationService().notifySubscriptionActivated(
         providerId: kDevProviderId,
         expiryDate: expiry,
-        amount: 499.0,
+        amount: kProviderAnnualSubscriptionFee,
       );
     } catch (_) {}
 
@@ -1068,12 +1068,12 @@ class _ProviderProfileSetupScreenState
       final apps = await UpiPay.getInstalledUpiApplications();
       if (apps.isNotEmpty) {
         await UpiPay.initiateTransaction(
-          amount: '499.00',
+          amount: kProviderAnnualSubscriptionFee.toStringAsFixed(2),
           app: apps.first.upiApplication,
-          receiverName: kTokenxUpiName, 
+          receiverName: kTokenxUpiName,
           receiverUpiAddress: kTokenxUpiId,
           transactionRef: txnRef,
-          transactionNote: 'TokenX Provider Monthly Plan',
+          transactionNote: 'TokenX Provider Annual Plan',
         );
       }
     } catch (_) {}

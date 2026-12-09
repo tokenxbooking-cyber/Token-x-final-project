@@ -261,9 +261,9 @@ class _KycScreenServiceProvidersState extends State<KycScreenServiceProviders>
           });
         }
       }
-      // Ensure local membership flag is active and persist 30 days expiry
+      // Ensure local membership flag is active and persist 1 year expiry
       final now = DateTime.now();
-      final expiry = now.add(const Duration(days: 30));
+      final expiry = now.add(const Duration(days: kProviderSubscriptionDurationDays));
       providerMembershipExpiryDate = expiry;
       providerMembershipPurchasedDate = now;
       isProviderMembershipPaid = true;
