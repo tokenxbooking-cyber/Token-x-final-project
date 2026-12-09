@@ -81,3 +81,30 @@ void showComingSoonDialog(
   );
 }
 
+/// Shared compact "Coming Soon" pill used across Browse Categories, Profile, and Support.
+class ComingSoonBadge extends StatelessWidget {
+  final String label;
+
+  const ComingSoonBadge({super.key, this.label = 'Coming Soon'});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF3F4F6),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: const Color(0xFFE5E7EB), width: 0.8),
+      ),
+      child: Text(
+        label,
+        style: GoogleFonts.poppins(
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+          color: const Color(0xFF6B7280),
+        ),
+      ),
+    );
+  }
+}
+

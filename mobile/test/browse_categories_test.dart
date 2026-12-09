@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:mobile/data/services_data.dart';
+import 'package:mobile/models/provider_model.dart';
 import 'package:mobile/screens/browse_categories_screen.dart';
+import 'package:mobile/screens/search_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -140,5 +142,102 @@ void main() {
     expect(find.textContaining('Nurse At Home'), findsWidgets);
     await tester.tap(find.text('Got It'));
     await tester.pumpAndSettle();
+  });
+
+  group('BrowseCategoriesScreen real provider navigation (no demo profiles)',
+      () {
+    final registeredProviders = [
+      const ProviderModel(
+        id: 'prov-elec-1',
+        businessName: 'Manas Sharma Electrician',
+        category: 'Electrician',
+        phone: '+91 9876543210',
+        city: 'Raipur',
+        address: 'Raipur, Chhattisgarh',
+        latitude: 21.2514,
+        longitude: 81.6296,
+        isActive: true,
+        isVerified: true,
+        rating: 4.5,
+      ),
+      const ProviderModel(
+        id: 'prov-salon-1',
+        businessName: 'Swati Salon',
+        category: 'Salon / Spa',
+        phone: '+91 9876543211',
+        city: 'Raipur',
+        address: 'Raipur, Chhattisgarh',
+        latitude: 21.2520,
+        longitude: 81.6300,
+        isActive: true,
+        isVerified: true,
+        hourlyRate: 500,
+        rating: 5.0,
+      ),
+    ];
+
+    testWidgets(
+        'Doctor OPD Bookings opens real SearchScreen with zero demo profiles and allows viewing all listed providers',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BrowseCategoriesScreen(
+            providersLoader: () async => registeredProviders,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Doctor OPD Bookings'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SearchScreen), findsOneWidget);
+      // Never renders hardcoded demo profile
+      expect(find.text('City General Hospital'), findsNothing);
+      expect(find.text('Schedule Advance Slot'), findsNothing);
+
+      expect(
+        find.text('No registered providers in Healthcare Services yet'),
+        findsOneWidget,
+      );
+      expect(find.text('Show All Listed Providers (2)'), findsOneWidget);
+
+      await tester.tap(find.text('Show All Listed Providers (2)'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Manas Sharma Electrician'), findsOneWidget);
+      expect(find.text('Swati Salon'), findsOneWidget);
+    });
+
+    testWidgets(
+        'Salon Booking opens real SearchScreen filtered to registered salons without demo Style Studio',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BrowseCategoriesScreen(
+            providersLoader: () async => registeredProviders,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final salonFinder = find.text('Salon Booking');
+      await tester.ensureVisible(salonFinder);
+      await tester.tap(salonFinder);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SearchScreen), findsOneWidget);
+      expect(find.text('Style Studio'), findsNothing);
+      expect(find.text('Swati Salon'), findsOneWidget);
+      expect(find.text('Manas Sharma Electrician'), findsNothing);
+    });
   });
 }

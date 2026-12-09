@@ -68,6 +68,7 @@ jobs:
         run: |
           flutter test -r expanded \
             test/browse_categories_test.dart \
+            test/profile_and_support_test.dart \
             test/crash_shield_test.dart \
             test/location_guard_test.dart \
             test/provider_map_discovery_test.dart \

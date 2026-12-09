@@ -676,7 +676,10 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
     Navigator.push(
       context,
       MaterialPageRoute(
-          builder: (_) => ServiceSelectionScreen(selectedService: serviceItem)),
+          builder: (_) => ServiceSelectionScreen(
+                provider: provider,
+                selectedService: serviceItem,
+              )),
     );
   }
 

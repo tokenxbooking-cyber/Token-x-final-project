@@ -21,7 +21,20 @@ import '../widgets/address_picker_sheet.dart';
 import '../widgets/location_guard_dialog.dart';
 
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key});
+  final String? initialCategoryFilter;
+  final String? initialSearchQuery;
+  final String? headerTitle;
+  final bool showBackButton;
+  final Future<List<ProviderModel>> Function()? providersLoader;
+
+  const SearchScreen({
+    super.key,
+    this.initialCategoryFilter,
+    this.initialSearchQuery,
+    this.headerTitle,
+    this.showBackButton = false,
+    this.providersLoader,
+  });
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -29,6 +42,7 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   int _selectedIndex = 1; // Search tab is index 1
+  late final TextEditingController _searchCtrl;
   String _searchQuery = '';
   String _selectedCategoryFilter = 'All';
 
@@ -38,9 +52,12 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void initState() {
     super.initState();
+    _searchQuery = widget.initialSearchQuery?.trim() ?? '';
+    _searchCtrl = TextEditingController(text: _searchQuery);
+    _selectedCategoryFilter = _normalizeInitialFilter(widget.initialCategoryFilter);
     _fetchProviders();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
+      if (!mounted || widget.providersLoader != null) return;
       if (!g.isCustomSearchAddress) {
         final permState = await LocationGuard.ensureLocationReady(
           context,
@@ -57,14 +74,36 @@ class _SearchScreenState extends State<SearchScreen> {
     });
   }
 
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  String _normalizeInitialFilter(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return 'All';
+    final lower = raw.toLowerCase();
+    if (lower.contains('personal')) return 'Personal Care';
+    if (lower.contains('health')) return 'Healthcare Services';
+    if (lower.contains('home')) return 'Home Services';
+    if (lower.contains('local') || lower.contains('food') || lower.contains('business')) {
+      return 'Local Business Services';
+    }
+    return raw;
+  }
+
   Future<void> _fetchProviders() async {
     setState(() => _isLoading = true);
     try {
-      final providersData = await ProviderRepository().getAll();
-      
-      List<ProviderModel> providers = providersData.map((data) {
-        return ProviderModel.fromJson(data);
-      }).toList();
+      final List<ProviderModel> providers;
+      if (widget.providersLoader != null) {
+        providers = await widget.providersLoader!();
+      } else {
+        final providersData = await ProviderRepository().getAll();
+        providers = providersData.map((data) {
+          return ProviderModel.fromJson(data);
+        }).toList();
+      }
 
       if (mounted) {
         setState(() {
@@ -173,11 +212,28 @@ class _SearchScreenState extends State<SearchScreen> {
         backgroundColor: const Color(0xFF001F5C),
         elevation: 0,
         centerTitle: true,
-        automaticallyImplyLeading: false,
-        title: Image.asset(
-          'assets/images/logo.png',
-          height: 28,
-        ),
+        automaticallyImplyLeading: widget.showBackButton,
+        leading: widget.showBackButton
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back, color: Colors.white),
+                onPressed: () => Navigator.pop(context),
+              )
+            : null,
+        title: widget.headerTitle != null && widget.headerTitle!.trim().isNotEmpty
+            ? Text(
+                widget.headerTitle!,
+                style: GoogleFonts.poppins(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              )
+            : Image.asset(
+                'assets/images/logo.png',
+                height: 28,
+              ),
         actions: [
           Stack(
             alignment: Alignment.center,
@@ -297,6 +353,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           border: Border.all(color: const Color(0xFFF0F0F0)),
                         ),
                         child: TextField(
+                          controller: _searchCtrl,
                           onChanged: (val) => setState(() => _searchQuery = val),
                           style: GoogleFonts.poppins(
                             fontSize: 14,
@@ -355,7 +412,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       const SizedBox(width: 8),
                       _buildCategoryChip('Home Services'),
                       const SizedBox(width: 8),
-                      _buildCategoryChip('Personal care services ( Home / Shop )', displayLabel: 'Personal Care'),
+                      _buildCategoryChip('Personal Care', displayLabel: 'Personal Care'),
                       const SizedBox(width: 8),
                       _buildCategoryChip('Local Business Services', displayLabel: 'Food & Business'),
                     ],
@@ -426,9 +483,12 @@ class _SearchScreenState extends State<SearchScreen> {
                                     ),
                                     const SizedBox(height: 16),
                                     Text(
-                                      _searchQuery.isNotEmpty || _selectedCategoryFilter != 'All'
-                                          ? 'No matching providers found'
-                                          : 'No providers registered yet',
+                                      _selectedCategoryFilter != 'All' && _searchQuery.isEmpty
+                                          ? 'No registered providers in $_selectedCategoryFilter yet'
+                                          : (_searchQuery.isNotEmpty || _selectedCategoryFilter != 'All'
+                                              ? 'No matching providers found'
+                                              : 'No providers registered yet'),
+                                      textAlign: TextAlign.center,
                                       style: GoogleFonts.poppins(
                                         fontSize: 16,
                                         fontWeight: FontWeight.w600,
@@ -436,18 +496,53 @@ class _SearchScreenState extends State<SearchScreen> {
                                       ),
                                     ),
                                     const SizedBox(height: 6),
-                                    Text(
-                                      _searchQuery.isNotEmpty || _selectedCategoryFilter != 'All'
-                                          ? 'Try adjusting your search terms or filters'
-                                          : 'Only real profiles saved in the database appear here.\nPull down to refresh or register a provider.',
-                                      textAlign: TextAlign.center,
-                                      style: GoogleFonts.poppins(
-                                        fontSize: 13,
-                                        color: const Color(0xFF737685),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                                      child: Text(
+                                        (_searchQuery.isNotEmpty || _selectedCategoryFilter != 'All')
+                                            ? (_allProviders.isNotEmpty
+                                                ? 'Only real verified providers appear here. View all ${_allProviders.length} listed provider(s) or adjust filters.'
+                                                : 'Try adjusting your search terms or filters')
+                                            : 'Only real profiles saved in the database appear here.\nPull down to refresh or register a provider.',
+                                        textAlign: TextAlign.center,
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 13,
+                                          color: const Color(0xFF737685),
+                                        ),
                                       ),
                                     ),
                                     const SizedBox(height: 18),
-                                    ElevatedButton.icon(
+                                    if (_allProviders.isNotEmpty &&
+                                        (_searchQuery.isNotEmpty ||
+                                            _selectedCategoryFilter != 'All')) ...[
+                                      ElevatedButton.icon(
+                                        onPressed: () {
+                                          _searchCtrl.clear();
+                                          setState(() {
+                                            _searchQuery = '';
+                                            _selectedCategoryFilter = 'All';
+                                          });
+                                        },
+                                        icon: const Icon(Icons.storefront_outlined, size: 18),
+                                        label: Text(
+                                          'Show All Listed Providers (${_allProviders.length})',
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: const Color(0xFF0052CC),
+                                          foregroundColor: Colors.white,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(10),
+                                          ),
+                                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 10),
+                                    ],
+                                    OutlinedButton.icon(
                                       onPressed: _fetchProviders,
                                       icon: const Icon(Icons.refresh, size: 18),
                                       label: Text(
@@ -457,9 +552,9 @@ class _SearchScreenState extends State<SearchScreen> {
                                           fontWeight: FontWeight.w600,
                                         ),
                                       ),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: const Color(0xFF0052CC),
-                                        foregroundColor: Colors.white,
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: const Color(0xFF0052CC),
+                                        side: const BorderSide(color: Color(0xFF0052CC)),
                                         shape: RoundedRectangleBorder(
                                           borderRadius: BorderRadius.circular(10),
                                         ),

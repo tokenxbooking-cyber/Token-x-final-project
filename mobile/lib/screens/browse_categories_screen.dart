@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../data/services_data.dart';
+import '../models/provider_model.dart';
 import '../widgets/coming_soon_dialog.dart';
 import 'search_screen.dart';
-import 'service_selection_screen.dart';
 
 class BrowseCategoriesScreen extends StatefulWidget {
-  const BrowseCategoriesScreen({super.key});
+  final Future<List<ProviderModel>> Function()? providersLoader;
+
+  const BrowseCategoriesScreen({super.key, this.providersLoader});
 
   @override
   State<BrowseCategoriesScreen> createState() => _BrowseCategoriesScreenState();
@@ -15,6 +17,21 @@ class BrowseCategoriesScreen extends StatefulWidget {
 
 class _BrowseCategoriesScreenState extends State<BrowseCategoriesScreen> {
   String _searchQuery = '';
+
+  String _mapCategoryFilter(ServiceCategoryModel category) {
+    switch (category.id) {
+      case 'cat_health':
+        return 'Healthcare Services';
+      case 'cat_home':
+        return 'Home Services';
+      case 'cat_personal':
+        return 'Personal Care';
+      case 'cat_local':
+        return 'Local Business Services';
+      default:
+        return 'All';
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +61,12 @@ class _BrowseCategoriesScreenState extends State<BrowseCategoriesScreen> {
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (context) => const SearchScreen()),
+                MaterialPageRoute(
+                  builder: (context) => SearchScreen(
+                    showBackButton: true,
+                    providersLoader: widget.providersLoader,
+                  ),
+                ),
               );
             },
           ),
@@ -190,22 +212,7 @@ class _BrowseCategoriesScreenState extends State<BrowseCategoriesScreen> {
                                       ),
                                     ),
                                     if (!isActive)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFF3F4F6),
-                                          borderRadius: BorderRadius.circular(6),
-                                          border: Border.all(color: const Color(0xFFE5E7EB), width: 0.8),
-                                        ),
-                                        child: Text(
-                                          'Coming Soon',
-                                          style: GoogleFonts.poppins(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w600,
-                                            color: const Color(0xFF6B7280),
-                                          ),
-                                        ),
-                                      )
+                                      const ComingSoonBadge()
                                     else if (service.isFoodService)
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -242,8 +249,11 @@ class _BrowseCategoriesScreenState extends State<BrowseCategoriesScreen> {
                                   Navigator.push(
                                     context,
                                     MaterialPageRoute(
-                                      builder: (context) => ServiceSelectionScreen(
-                                        selectedService: service,
+                                      builder: (context) => SearchScreen(
+                                        initialCategoryFilter: _mapCategoryFilter(category),
+                                        headerTitle: service.title,
+                                        showBackButton: true,
+                                        providersLoader: widget.providersLoader,
                                       ),
                                     ),
                                   );

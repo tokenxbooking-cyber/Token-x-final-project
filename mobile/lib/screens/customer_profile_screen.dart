@@ -13,6 +13,7 @@ import 'security_privacy_screen.dart';
 import 'role_selection_screen.dart';
 import 'notifications_screen.dart';
 import '../widgets/address_picker_sheet.dart';
+import '../widgets/coming_soon_dialog.dart';
 import '../services/map_config.dart';
 
 class CustomerProfileScreen extends StatefulWidget {
@@ -710,81 +711,6 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
     );
   }
 
-  // ── Language Picker ────────────────────────────────────────────────────────
-  void _showLanguagePicker() {
-    final languages = [
-      'English (IN)',
-      'Hindi (हिन्दी)',
-      'Marathi (मराठी)',
-      'Bengali (বাংলা)',
-      'Tamil (தமிழ்)',
-      'Telugu (తెలుగు)',
-    ];
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (_) => StatefulBuilder(
-        builder: (ctx, localSet) => Container(
-          padding: const EdgeInsets.all(24),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius:
-                BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                        color: const Color(0xFFE4E2E1),
-                        borderRadius: BorderRadius.circular(2))),
-              ),
-              const SizedBox(height: 20),
-              Text('Select Language',
-                  style: GoogleFonts.poppins(
-                      fontSize: 18, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 16),
-              ...languages.map((lang) => InkWell(
-                    onTap: () {
-                      setState(() => g.selectedLanguage = lang);
-                      Navigator.pop(ctx);
-                      _snack('Language set to $lang');
-                    },
-                    borderRadius: BorderRadius.circular(10),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          vertical: 12, horizontal: 4),
-                      child: Row(
-                        mainAxisAlignment:
-                            MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(lang,
-                              style: GoogleFonts.poppins(
-                                  fontSize: 15,
-                                  fontWeight: g.selectedLanguage == lang
-                                      ? FontWeight.bold
-                                      : FontWeight.normal,
-                                  color: g.selectedLanguage == lang
-                                      ? const Color(0xFF001F5C)
-                                      : const Color(0xFF1B1C1C))),
-                          if (g.selectedLanguage == lang)
-                            const Icon(Icons.check_circle,
-                                color: Color(0xFF001F5C), size: 20),
-                        ],
-                      ),
-                    ),
-                  )),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   // ── Logout Confirm ─────────────────────────────────────────────────────────
   void _confirmLogout() {
     showDialog(
@@ -963,9 +889,15 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
               _MenuItem(
                 icon: Icons.language_outlined,
                 title: 'Language',
-                subtitle: g.selectedLanguage,
+                subtitle: 'English (IN)',
                 color: const Color(0xFF059669),
-                onTap: _showLanguagePicker,
+                trailing: const ComingSoonBadge(),
+                onTap: () => showComingSoonDialog(
+                  context,
+                  categoryName: 'Multi-Language Support',
+                  customMessage:
+                      'TokenX is currently available in English (IN).\n\nSupport for Hindi and regional languages is coming soon! Stay tuned.',
+                ),
               ),
             ]).animate().fadeIn(delay: 150.ms),
             const SizedBox(height: 24),
