@@ -109,13 +109,15 @@ String selectedLanguage = 'English (IN)';
 // directly to the provider via their QR/UPI on visit or work completion.
 // ─────────────────────────────────────────────────────────────────────────────
 const double kCustomerTokenFee = 20.0;
-const double kProviderAnnualSubscriptionFee = 99.0;
+const double kProviderAnnualSubscriptionFee = 49.0;
 const int kProviderSubscriptionDurationDays = 365;
 const double kProviderMonthlySubscriptionFee = kProviderAnnualSubscriptionFee;
 String get kTokenxUpiId =>
-    EnvConfig.tokenxUpiId.isNotEmpty ? EnvConfig.tokenxUpiId : '6267824420@ybl';
-String get kTokenxUpiName =>
-    EnvConfig.tokenxUpiName.isNotEmpty ? EnvConfig.tokenxUpiName : 'TokenX';
+    EnvConfig.tokenxUpiId.isNotEmpty ? EnvConfig.tokenxUpiId : 'q533885478@ybl';
+String get kTokenxUpiName => EnvConfig.tokenxUpiName.isNotEmpty
+    ? EnvConfig.tokenxUpiName
+    : 'Token x online';
+String get kTokenxUpiMerchantCode => EnvConfig.tokenxUpiMerchantCode;
 bool isProviderMembershipPaid = false;
 DateTime? providerMembershipExpiryDate;
 DateTime? providerMembershipPurchasedDate;

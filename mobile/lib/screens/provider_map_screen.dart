@@ -39,6 +39,7 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
   // ── Map ──────────────────────────────────────────────────────────────────
   MapLibreMapController? _mapController;
   bool _styleLoaded = false;
+  bool _hasMapRendered = false;
 
   // ── Location ─────────────────────────────────────────────────────────────
   final _locationSvc = GeolocatorLocationService.instance;
@@ -78,14 +79,16 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
   Timer? _emptyBannerTimer;
   bool _showColorLegend = false;
 
-  // ── Network Quality Watchdog ──────────────────────────────────────────────
+  // ── Network Quality & Auto-Reload Watchdog ───────────────────────────────
   bool _isSlowNetwork = false;
   Timer? _slowNetworkTimer;
+  Timer? _postStyleCheckTimer;
+  final MapAutoReloadTracker _reloadTracker = MapAutoReloadTracker(maxAttempts: 2);
   Key _mapKey = UniqueKey();
 
   // ── Map Style & Hybrid Switcher ──────────────────────────────────────────
   String _activeMapStyle = kMapStyleUrl;
-  final List<Map<String, String>> _mapStyles = [
+  late final List<Map<String, String>> _mapStyles = [
     {
       'id': 'liberty',
       'name': 'OpenFreeMap Liberty',
@@ -100,6 +103,14 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
       'url': 'https://tiles.openfreemap.org/styles/bright',
       'description': 'High-contrast bright street view'
     },
+    if (kMapboxAccessToken.isNotEmpty)
+      {
+        'id': 'mapbox_streets',
+        'name': 'Mapbox Streets',
+        'icon': '🗺️',
+        'url': kMapboxStreetsStyleUrl,
+        'description': 'High-speed Mapbox vector streets'
+      },
     {
       'id': 'positron',
       'name': 'OpenFreeMap Positron',
@@ -148,6 +159,7 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
   @override
   void dispose() {
     _slowNetworkTimer?.cancel();
+    _postStyleCheckTimer?.cancel();
     _emptyBannerTimer?.cancel();
     _searchFocusNode.removeListener(_onSearchFocusChanged);
     _searchFocusNode.dispose();
@@ -156,26 +168,106 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
     super.dispose();
   }
 
+  LatLng get _cameraTarget =>
+      _userLocation ?? LatLng(kDefaultCity.latitude, kDefaultCity.longitude);
+
+  double get _cameraZoom =>
+      _userLocation != null ? 15.0 : kDefaultCity.defaultZoom;
+
+  void _clearAnnotationRefs() {
+    _userLocationHalo = null;
+    _userLocationDot = null;
+    _userLocationSymbol = null;
+    _activeRouteLine = null;
+    _providerHaloCircles = [];
+    _providerMarkerCircles = [];
+    _providerNameSymbols = [];
+  }
+
+  List<String> get _styleUrls =>
+      _mapStyles.map((s) => s['url']!).toList(growable: false);
+
   void _startSlowNetworkWatchdog() {
     _slowNetworkTimer?.cancel();
-    _slowNetworkTimer = Timer(const Duration(seconds: 5), () {
-      if (mounted && !_styleLoaded) {
-        setState(() => _isSlowNetwork = true);
+    _slowNetworkTimer = Timer(const Duration(seconds: 4), () {
+      if (!mounted || _styleLoaded) return;
+      setState(() => _isSlowNetwork = true);
+      if (_reloadTracker.canAutoReload) {
+        _triggerAutoReload(switchStyle: _reloadTracker.attempts > 0);
       }
     });
   }
 
+  void _startPostStyleRenderWatchdog() {
+    _postStyleCheckTimer?.cancel();
+    _postStyleCheckTimer = Timer(const Duration(milliseconds: 1500), () async {
+      if (!mounted || _hasMapRendered) return;
+      await _syncCameraToCurrentTarget(nudge: true);
+      if (_userLocation != null) {
+        await _updateUserLocationMarker();
+      }
+      if (_providersLoaded) {
+        await _syncProviderMarkers();
+      }
+      if (!mounted || _hasMapRendered) return;
+      _postStyleCheckTimer = Timer(const Duration(seconds: 3), () {
+        if (!mounted || _hasMapRendered) return;
+        if (_reloadTracker.canAutoReload) {
+          _triggerAutoReload(switchStyle: true);
+        } else {
+          setState(() => _isSlowNetwork = true);
+        }
+      });
+    });
+  }
+
+  Future<void> _syncCameraToCurrentTarget({bool nudge = false}) async {
+    final controller = _mapController;
+    if (controller == null || !mounted) return;
+    final target = _cameraTarget;
+    final zoom = _cameraZoom;
+    try {
+      if (nudge) {
+        // Replicate a quick micro-recenter so MapLibre GL wakes up tile rendering.
+        await controller.moveCamera(
+          CameraUpdate.newLatLngZoom(target, zoom + 0.01),
+        );
+      }
+      await controller.animateCamera(
+        CameraUpdate.newLatLngZoom(target, zoom),
+      );
+    } catch (e) {
+      debugPrint('Map camera sync error: $e');
+    }
+  }
+
+  void _triggerAutoReload({bool switchStyle = false}) {
+    final nextStyle = _reloadTracker.consumeNextStyle(
+      _styleUrls,
+      currentStyleUrl: _activeMapStyle,
+      switchStyle: switchStyle,
+    );
+    if (nextStyle == null || !mounted) return;
+    _remountMap(styleUrl: nextStyle, showSlowBanner: true);
+  }
+
   void _retryMapLoading() {
+    _reloadTracker.reset();
+    _remountMap(styleUrl: _activeMapStyle, showSlowBanner: false);
+  }
+
+  void _remountMap({
+    required String styleUrl,
+    required bool showSlowBanner,
+  }) {
+    _slowNetworkTimer?.cancel();
+    _postStyleCheckTimer?.cancel();
     setState(() {
-      _isSlowNetwork = false;
+      _activeMapStyle = styleUrl;
+      _isSlowNetwork = showSlowBanner;
       _styleLoaded = false;
-      _userLocationHalo = null;
-      _userLocationDot = null;
-      _userLocationSymbol = null;
-      _activeRouteLine = null;
-      _providerHaloCircles = [];
-      _providerMarkerCircles = [];
-      _providerNameSymbols = [];
+      _hasMapRendered = false;
+      _clearAnnotationRefs();
       _mapKey = UniqueKey();
     });
     _startSlowNetworkWatchdog();
@@ -194,9 +286,10 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
     final loc = await _locationSvc.getCurrentLocation();
     if (mounted && loc != null) {
       setState(() => _userLocation = loc);
-      _mapController?.animateCamera(
-          CameraUpdate.newLatLngZoom(loc, 14.5));
-      if (_styleLoaded) {
+      if (_styleLoaded && _mapController != null) {
+        await _mapController!.animateCamera(
+          CameraUpdate.newLatLngZoom(loc, 15.0),
+        );
         await _updateUserLocationMarker();
       }
     }
@@ -486,18 +579,18 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
 
   Future<void> _onStyleLoaded() async {
     _slowNetworkTimer?.cancel();
+    _postStyleCheckTimer?.cancel();
     if (!mounted) return;
     setState(() {
       _styleLoaded = true;
+      _hasMapRendered = false;
       _isSlowNetwork = false;
     });
-    _userLocationHalo = null;
-    _userLocationDot = null;
-    _userLocationSymbol = null;
-    _activeRouteLine = null;
-    _providerHaloCircles = [];
-    _providerMarkerCircles = [];
-    _providerNameSymbols = [];
+    _clearAnnotationRefs();
+
+    // Always force a camera sync once style loads so tiles & user focus render
+    // immediately without waiting for the user to press Recenter.
+    await _syncCameraToCurrentTarget(nudge: true);
 
     if (_userLocation != null) {
       await _updateUserLocationMarker();
@@ -507,6 +600,20 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
     }
     if (_currentRoutePoints.isNotEmpty) {
       await _drawRouteLine();
+    }
+    _startPostStyleRenderWatchdog();
+  }
+
+  void _onMapRenderedIdle() {
+    _slowNetworkTimer?.cancel();
+    _postStyleCheckTimer?.cancel();
+    _reloadTracker.reset();
+    if (!mounted) return;
+    if (!_hasMapRendered || _isSlowNetwork) {
+      setState(() {
+        _hasMapRendered = true;
+        _isSlowNetwork = false;
+      });
     }
   }
 
@@ -966,20 +1073,8 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
 
   void _switchMapStyle(String newStyleUrl) {
     if (newStyleUrl == _activeMapStyle) return;
-    setState(() {
-      _activeMapStyle = newStyleUrl;
-      _styleLoaded = false;
-      _isSlowNetwork = false;
-      _userLocationHalo = null;
-      _userLocationDot = null;
-      _userLocationSymbol = null;
-      _activeRouteLine = null;
-      _providerHaloCircles = [];
-      _providerMarkerCircles = [];
-      _providerNameSymbols = [];
-      _mapKey = UniqueKey();
-    });
-    _startSlowNetworkWatchdog();
+    _reloadTracker.reset();
+    _remountMap(styleUrl: newStyleUrl, showSlowBanner: false);
   }
 
   // ── Search ────────────────────────────────────────────────────────────────
@@ -1141,6 +1236,8 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
               ),
               onMapCreated: _onMapCreated,
               onStyleLoadedCallback: _onStyleLoaded,
+              onMapIdle: _onMapRenderedIdle,
+              onCameraIdle: _onMapRenderedIdle,
               onMapClick: (_, __) => _dismissSearchOverlay(),
               myLocationEnabled: !kIsWeb,
               myLocationRenderMode: MyLocationRenderMode.normal,
@@ -1630,8 +1727,8 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
                         ),
                       ),
 
-                    // Floating Slow Network alert pill
-                    if (_isSlowNetwork && !_styleLoaded)
+                    // Floating Slow Network / Map Auto-Reload alert pill
+                    if (_isSlowNetwork && (!_styleLoaded || !_hasMapRendered))
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
                         child: Container(
@@ -1655,7 +1752,7 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  'Slow network detected · Map tiles loading...',
+                                  'Refreshing map tiles...',
                                   style: GoogleFonts.poppins(fontSize: 11, color: Colors.white, fontWeight: FontWeight.w500),
                                 ),
                               ),
@@ -1668,7 +1765,7 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
                                     color: const Color(0xFFFFB74D),
                                     borderRadius: BorderRadius.circular(10),
                                   ),
-                                  child: Text('Retry', style: GoogleFonts.poppins(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.black)),
+                                  child: Text('Reload', style: GoogleFonts.poppins(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.black)),
                                 ),
                               ),
                             ],
@@ -1766,13 +1863,23 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
               ),
             ),
 
-          // ── Map Controls: Layer Switcher & Recenter ───────────────────────
+          // ── Map Controls: Reload, Layer Switcher & Recenter ───────────────
           Positioned(
             bottom: _routeDistanceText != null ? 95 : 24,
             right: 16,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                // Manual Map Reload Button
+                FloatingActionButton(
+                  mini: true,
+                  heroTag: 'map_reload',
+                  tooltip: 'Reload map',
+                  backgroundColor: Colors.white,
+                  onPressed: _retryMapLoading,
+                  child: const Icon(Icons.refresh_rounded, color: Color(0xFF0052CC)),
+                ),
+                const SizedBox(height: 10),
                 // Style Switcher Button (Mapbox & OSM Hybrid)
                 FloatingActionButton(
                   mini: true,

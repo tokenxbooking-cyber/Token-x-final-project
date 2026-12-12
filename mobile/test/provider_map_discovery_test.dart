@@ -181,4 +181,53 @@ void main() {
       );
     });
   });
+
+  group('MapAutoReloadTracker', () {
+    const styles = [
+      'https://tiles.openfreemap.org/styles/liberty',
+      'https://tiles.openfreemap.org/styles/bright',
+      'https://tiles.openfreemap.org/styles/positron',
+    ];
+
+    test('retries current style first, then cycles fallback styles up to maxAttempts', () {
+      final tracker = MapAutoReloadTracker(maxAttempts: 2);
+      expect(tracker.canAutoReload, isTrue);
+
+      final first = tracker.consumeNextStyle(
+        styles,
+        currentStyleUrl: styles[0],
+        switchStyle: false,
+      );
+      expect(first, styles[0]);
+      expect(tracker.attempts, 1);
+      expect(tracker.canAutoReload, isTrue);
+
+      final second = tracker.consumeNextStyle(
+        styles,
+        currentStyleUrl: styles[0],
+        switchStyle: true,
+      );
+      expect(second, styles[1]);
+      expect(tracker.attempts, 2);
+      expect(tracker.canAutoReload, isFalse);
+
+      final third = tracker.consumeNextStyle(
+        styles,
+        currentStyleUrl: styles[1],
+        switchStyle: true,
+      );
+      expect(third, isNull);
+    });
+
+    test('reset restores retry budget after successful render', () {
+      final tracker = MapAutoReloadTracker(maxAttempts: 2);
+      tracker.consumeNextStyle(styles, currentStyleUrl: styles[0], switchStyle: true);
+      tracker.consumeNextStyle(styles, currentStyleUrl: styles[1], switchStyle: true);
+      expect(tracker.canAutoReload, isFalse);
+
+      tracker.reset();
+      expect(tracker.attempts, 0);
+      expect(tracker.canAutoReload, isTrue);
+    });
+  });
 }

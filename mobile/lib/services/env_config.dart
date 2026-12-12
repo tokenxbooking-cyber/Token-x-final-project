@@ -41,6 +41,8 @@ class EnvConfig {
       String.fromEnvironment('TOKENX_UPI_ID', defaultValue: '');
   static const String tokenxUpiName =
       String.fromEnvironment('TOKENX_UPI_NAME', defaultValue: '');
+  static const String tokenxUpiMerchantCode =
+      String.fromEnvironment('TOKENX_UPI_MC', defaultValue: '');
 
   static bool get hasSupabaseConfig =>
       supabaseUrl.isNotEmpty &&

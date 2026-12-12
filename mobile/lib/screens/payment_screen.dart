@@ -6,6 +6,7 @@ import 'live_queue_tracking_screen.dart';
 import '../globals.dart';
 import '../services/insforge_repository.dart';
 import '../services/auth_service.dart';
+import '../services/upi_payment_helper.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TOKEN-X VERIFIED UPI INTENT PAYMENT FLOW
@@ -61,9 +62,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
     });
 
     try {
-      final apps = await UpiPay.getInstalledUpiApplications(
-        statusType: UpiApplicationDiscoveryAppStatusType.all,
-      );
+      final apps = await TokenXUpiService.loadInstalledUpiApps();
       if (!mounted) return;
       setState(() {
         _installedApps = apps;
@@ -91,12 +90,10 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
     try {
       final txnRef = 'TXN${DateTime.now().millisecondsSinceEpoch}';
-      final response = await UpiPay.initiateTransaction(
+      final response = await TokenXUpiService.initiateMerchantTransaction(
         app: appMeta.upiApplication,
-        receiverUpiAddress: kTokenxUpiId,
-        receiverName: kTokenxUpiName,
         transactionRef: txnRef,
-        amount: widget.payableAmount.toStringAsFixed(2),
+        amount: widget.payableAmount,
         transactionNote: 'TokenX Token: ${widget.serviceName}',
       );
 

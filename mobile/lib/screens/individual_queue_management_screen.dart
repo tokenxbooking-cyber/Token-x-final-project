@@ -10,6 +10,7 @@ import '../services/insforge_repository.dart';
 import '../services/auth_service.dart';
 import '../services/local_storage_helper.dart';
 import '../services/notification_service.dart';
+import '../services/upi_payment_helper.dart';
 
 /// Provider-side Queue Management Screen.
 /// Reads the live queue from InsForge bookings table, updates via polling.
@@ -76,7 +77,7 @@ class _IndividualQueueManagementScreenState
                     Text('Activate Store & Queue',
                         style: GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 16)),
                     Text(
-                      isPromoApplied ? 'Promo FIRST20: 1 Month Free' : 'TokenX Membership (₹99/yr)',
+                      isPromoApplied ? 'Promo FIRST20: 1 Month Free' : 'TokenX Membership (₹49/yr)',
                       style: GoogleFonts.poppins(
                         fontSize: 11,
                         color: isPromoApplied ? const Color(0xFF059669) : const Color(0xFF737685),
@@ -263,7 +264,7 @@ class _IndividualQueueManagementScreenState
                 }
               },
               icon: Icon(isPromoApplied ? Icons.card_giftcard : Icons.payment, size: 16, color: Colors.white),
-              label: Text(isPromoApplied ? 'Claim 1 Month Free' : 'Pay ₹99/yr via UPI',
+              label: Text(isPromoApplied ? 'Claim 1 Month Free' : 'Pay ₹49/yr via UPI',
                   style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: isPromoApplied ? const Color(0xFF059669) : const Color(0xFF001F5C),
@@ -323,28 +324,40 @@ class _IndividualQueueManagementScreenState
     }
 
     try {
-      final apps = await UpiPay.getInstalledUpiApplications();
+      final apps = await TokenXUpiService.loadInstalledUpiApps();
       if (apps.isNotEmpty) {
-        final response = await UpiPay.initiateTransaction(
-          amount: kProviderAnnualSubscriptionFee.toStringAsFixed(2),
-          app: apps.first.upiApplication,
-          receiverName: kTokenxUpiName,
-          receiverUpiAddress: kTokenxUpiId,
+        if (!mounted) return;
+        final chosenApp = await TokenXUpiService.pickUpiApp(
+          context,
+          apps: apps,
+          amount: kProviderAnnualSubscriptionFee,
+          title: 'Pay ₹${kProviderAnnualSubscriptionFee.toStringAsFixed(0)}/yr via UPI',
+        );
+        if (chosenApp == null) return;
+
+        final response = await TokenXUpiService.initiateMerchantTransaction(
+          app: chosenApp.upiApplication,
           transactionRef: txnRef,
+          amount: kProviderAnnualSubscriptionFee,
           transactionNote: 'TokenX Provider Annual Plan',
         );
         if (response.status == UpiTransactionStatus.success ||
             response.status == UpiTransactionStatus.submitted) {
           finalizeActivation();
           _snack('● Provider Membership Active! Store & Queue are now OPEN & LIVE.');
-          return;
+        } else {
+          _snack('Membership payment ${response.status ?? 'cancelled'}. Please try again.');
         }
+        return;
       }
-    } catch (_) {}
+    } catch (e) {
+      _snack('Could not launch UPI app: $e');
+      return;
+    }
 
     // Fallback confirmation for testing/devices without UPI apps
     finalizeActivation();
-    _snack('● Provider Membership Activated (₹99/yr verified)! Store is OPEN.');
+    _snack('● Provider Membership Activated (₹49/yr verified)! Store is OPEN.');
   }
 
   Widget _buildMembershipBanner() {
@@ -365,12 +378,12 @@ class _IndividualQueueManagementScreenState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Listing Inactive · ₹99/yr Membership Due',
+                  'Listing Inactive · ₹49/yr Membership Due',
                   style: GoogleFonts.poppins(
                       fontSize: 12, fontWeight: FontWeight.bold, color: const Color(0xFF991B1B)),
                 ),
                 Text(
-                  'Pay ₹99/yr fee to open your store & go live to customers.',
+                  'Pay ₹49/yr fee to open your store & go live to customers.',
                   style: GoogleFonts.poppins(
                       fontSize: 11, color: const Color(0xFFB91C1C)),
                 ),
@@ -387,7 +400,7 @@ class _IndividualQueueManagementScreenState
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               elevation: 0,
             ),
-            child: Text('Pay ₹99',
+            child: Text('Pay ₹49',
                 style: GoogleFonts.poppins(fontSize: 11, fontWeight: FontWeight.bold)),
           ),
         ],

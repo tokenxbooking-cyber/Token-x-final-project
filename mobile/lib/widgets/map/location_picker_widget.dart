@@ -42,7 +42,20 @@ class _LocationPickerWidgetState extends State<LocationPickerWidget> {
   bool _isSearching = false;
 
   MapLibreMapController? _mapController;
-  Symbol? _pin;
+  Circle? _pinHalo;
+  Circle? _pinCircle;
+  bool _styleLoaded = false;
+  bool _hasMapRendered = false;
+  Timer? _mapWatchdogTimer;
+  Key _mapKey = UniqueKey();
+  final MapAutoReloadTracker _reloadTracker = MapAutoReloadTracker(maxAttempts: 2);
+  String _activeStyleUrl = kMapStyleUrl;
+  late final List<String> _fallbackStyles = [
+    kOpenFreeMapStyleUrl,
+    'https://tiles.openfreemap.org/styles/bright',
+    if (kMapboxAccessToken.isNotEmpty) kMapboxStreetsStyleUrl,
+    'https://tiles.openfreemap.org/styles/positron',
+  ];
 
   LatLng? _selectedLatLng;
   String _selectedAddress = '';
@@ -53,13 +66,37 @@ class _LocationPickerWidgetState extends State<LocationPickerWidget> {
     _selectedLatLng = widget.initialLatLng;
     _selectedAddress = widget.initialAddress ?? '';
     _searchController.text = _selectedAddress;
+    _startMapWatchdog();
   }
 
   @override
   void dispose() {
     _debounce?.cancel();
+    _mapWatchdogTimer?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _startMapWatchdog() {
+    _mapWatchdogTimer?.cancel();
+    _mapWatchdogTimer = Timer(const Duration(seconds: 4), () {
+      if (!mounted || (_styleLoaded && _hasMapRendered)) return;
+      final nextStyle = _reloadTracker.consumeNextStyle(
+        _fallbackStyles,
+        currentStyleUrl: _activeStyleUrl,
+        switchStyle: _reloadTracker.attempts > 0 || _styleLoaded,
+      );
+      if (nextStyle == null) return;
+      setState(() {
+        _activeStyleUrl = nextStyle;
+        _styleLoaded = false;
+        _hasMapRendered = false;
+        _pinHalo = null;
+        _pinCircle = null;
+        _mapKey = UniqueKey();
+      });
+      _startMapWatchdog();
+    });
   }
 
   // ── Search ──────────────────────────────────────────────────────────────
@@ -128,23 +165,47 @@ class _LocationPickerWidgetState extends State<LocationPickerWidget> {
     _moveMapToSelected();
   }
 
-  void _moveMapToSelected() {
-    if (_mapController == null || _selectedLatLng == null) return;
-    final target = _selectedLatLng!;
-    _mapController!.animateCamera(
-      CameraUpdate.newLatLngZoom(target, 16),
+  Future<void> _moveMapToSelected({bool nudge = false}) async {
+    if (_mapController == null) return;
+    final target = _selectedLatLng ??
+        LatLng(kDefaultCity.latitude, kDefaultCity.longitude);
+    final zoom = _selectedLatLng != null ? 16.0 : kDefaultCity.defaultZoom;
+    if (nudge) {
+      await _mapController!.moveCamera(
+        CameraUpdate.newLatLngZoom(target, zoom + 0.01),
+      );
+    }
+    await _mapController!.animateCamera(
+      CameraUpdate.newLatLngZoom(target, zoom),
     );
-    _updatePin(target);
+    if (_styleLoaded && _selectedLatLng != null) {
+      await _updatePin(_selectedLatLng!);
+    }
   }
 
   Future<void> _updatePin(LatLng latLng) async {
-    if (_mapController == null) return;
-    if (_pin != null) await _mapController!.removeSymbol(_pin!);
-    _pin = await _mapController!.addSymbol(SymbolOptions(
+    if (_mapController == null || !_styleLoaded) return;
+    if (_pinHalo != null) {
+      await _mapController!.removeCircle(_pinHalo!);
+      _pinHalo = null;
+    }
+    if (_pinCircle != null) {
+      await _mapController!.removeCircle(_pinCircle!);
+      _pinCircle = null;
+    }
+    _pinHalo = await _mapController!.addCircle(CircleOptions(
       geometry: latLng,
-      iconImage: 'maplibre-marker',
-      iconSize: 1.4,
-      iconColor: '#0052CC',
+      circleColor: '#0052CC',
+      circleRadius: 16.0,
+      circleOpacity: 0.2,
+    ));
+    _pinCircle = await _mapController!.addCircle(CircleOptions(
+      geometry: latLng,
+      circleColor: '#0052CC',
+      circleRadius: 8.0,
+      circleOpacity: 1.0,
+      circleStrokeWidth: 2.5,
+      circleStrokeColor: '#FFFFFF',
     ));
   }
 
@@ -250,16 +311,29 @@ class _LocationPickerWidgetState extends State<LocationPickerWidget> {
             child: Stack(
               children: [
                 MapLibreMap(
-                  styleString: kMapStyleUrl,
+                  key: _mapKey,
+                  styleString: _activeStyleUrl,
                   initialCameraPosition: CameraPosition(
                     target: _selectedLatLng ??
                         LatLng(kDefaultCity.latitude, kDefaultCity.longitude),
                     zoom: _selectedLatLng != null ? 16 : kDefaultCity.defaultZoom,
                   ),
-                  onMapCreated: (controller) async {
+                  onMapCreated: (controller) {
                     _mapController = controller;
-                    if (_selectedLatLng != null) {
-                      await _updatePin(_selectedLatLng!);
+                  },
+                  onStyleLoadedCallback: () async {
+                    if (!mounted) return;
+                    setState(() => _styleLoaded = true);
+                    _pinHalo = null;
+                    _pinCircle = null;
+                    await _moveMapToSelected(nudge: true);
+                    _startMapWatchdog();
+                  },
+                  onMapIdle: () {
+                    _mapWatchdogTimer?.cancel();
+                    _reloadTracker.reset();
+                    if (mounted && !_hasMapRendered) {
+                      setState(() => _hasMapRendered = true);
                     }
                   },
                   compassEnabled: false,

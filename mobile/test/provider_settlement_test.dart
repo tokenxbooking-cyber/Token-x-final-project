@@ -75,12 +75,12 @@ void main() {
 
     test('Platform config constants are properly set', () {
       expect(kCustomerTokenFee, 20.0);
-      expect(kProviderAnnualSubscriptionFee, 99.0);
+      expect(kProviderAnnualSubscriptionFee, 49.0);
       expect(kProviderSubscriptionDurationDays, 365);
-      expect(kProviderMonthlySubscriptionFee, 99.0);
-      expect(providerMembershipPlanPrice, 99.0);
-      expect(kTokenxUpiId, '6267824420@ybl');
-      expect(kTokenxUpiName, 'TokenX');
+      expect(kProviderMonthlySubscriptionFee, 49.0);
+      expect(providerMembershipPlanPrice, 49.0);
+      expect(kTokenxUpiId, 'q533885478@ybl');
+      expect(kTokenxUpiName, 'Token x online');
     });
   });
 }

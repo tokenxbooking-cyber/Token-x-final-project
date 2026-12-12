@@ -413,3 +413,39 @@ List<ProviderModel> searchRegisteredProviders(
   });
   return scored.map((e) => e.provider).toList();
 }
+
+/// Manages bounded automatic map-reload and style-fallback attempts when
+/// MapLibre fails to finish loading or rendering tiles on initial open.
+class MapAutoReloadTracker {
+  final int maxAttempts;
+  int _attempts = 0;
+
+  MapAutoReloadTracker({this.maxAttempts = 2});
+
+  int get attempts => _attempts;
+
+  bool get canAutoReload => _attempts < maxAttempts;
+
+  /// Records an automatic reload attempt and returns the style URL to try
+  /// next from [styleUrls], or `null` if automatic retries are exhausted.
+  String? consumeNextStyle(
+    List<String> styleUrls, {
+    required String currentStyleUrl,
+    bool switchStyle = false,
+  }) {
+    if (!canAutoReload || styleUrls.isEmpty) return null;
+    _attempts += 1;
+    if (!switchStyle || styleUrls.length == 1) {
+      return currentStyleUrl;
+    }
+    final currentIdx = styleUrls.indexOf(currentStyleUrl);
+    final nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % styleUrls.length;
+    return styleUrls[nextIdx];
+  }
+
+  /// Resets the retry counter once the map renders cleanly.
+  void reset() {
+    _attempts = 0;
+  }
+}
+

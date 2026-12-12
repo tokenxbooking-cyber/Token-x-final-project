@@ -18,6 +18,7 @@ import '../services/geocoding_service.dart';
 import '../services/image_upload_service.dart';
 import '../services/local_storage_helper.dart';
 import '../services/location_service.dart';
+import '../services/upi_payment_helper.dart';
 import '../widgets/location_guard_dialog.dart';
 import '../widgets/add_service_sheet.dart';
 import '../data/individual_provider_data.dart';
@@ -777,7 +778,7 @@ class _ProviderProfileSetupScreenState
                             Text(
                               isPromoApplied
                                   ? 'Promo FIRST20 applied · 1 Month Free'
-                                  : 'TokenX Provider Plan (₹99/year)',
+                                  : 'TokenX Provider Plan (₹49/year)',
                               style: GoogleFonts.poppins(
                                 fontSize: 12,
                                 color: isPromoApplied ? const Color(0xFF059669) : const Color(0xFF737685),
@@ -792,7 +793,7 @@ class _ProviderProfileSetupScreenState
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Text(
-                              '₹99',
+                              '₹49',
                               style: GoogleFonts.poppins(
                                 fontSize: 12,
                                 color: Colors.grey,
@@ -811,7 +812,7 @@ class _ProviderProfileSetupScreenState
                         )
                       else
                         Text(
-                          '₹99/yr',
+                          '₹49/yr',
                           style: GoogleFonts.poppins(fontSize: 17, fontWeight: FontWeight.bold, color: const Color(0xFF001F5C)),
                         ),
                     ],
@@ -825,7 +826,7 @@ class _ProviderProfileSetupScreenState
                       border: Border.all(color: const Color(0xFFFCA5A5)),
                     ),
                     child: Text(
-                      'Providers cannot post their listing or go live to customers until the ₹99/year membership fee is paid. You cannot open the store until membership is active.',
+                      'Providers cannot post their listing or go live to customers until the ₹49/year membership fee is paid. You cannot open the store until membership is active.',
                       style: GoogleFonts.poppins(fontSize: 12, color: const Color(0xFF991B1B)),
                     ),
                   ),
@@ -997,7 +998,7 @@ class _ProviderProfileSetupScreenState
                       },
                       icon: Icon(isPromoApplied ? Icons.card_giftcard : Icons.payment, color: Colors.white),
                       label: Text(
-                        isPromoApplied ? 'Claim 1 Month Free & Post Live' : 'Pay ₹99/yr & Post Listing Live',
+                        isPromoApplied ? 'Claim 1 Month Free & Post Live' : 'Pay ₹49/yr & Post Listing Live',
                         style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
                       ),
                       style: ElevatedButton.styleFrom(
@@ -1030,12 +1031,46 @@ class _ProviderProfileSetupScreenState
   }
 
   Future<void> _payMembershipAndGoLive() async {
-    isProviderMembershipPaid = true;
     final now = DateTime.now();
     final expiry = now.add(const Duration(days: kProviderSubscriptionDurationDays));
+    final txnRef = 'SUB-${now.millisecondsSinceEpoch}';
+
+    try {
+      final apps = await TokenXUpiService.loadInstalledUpiApps();
+      if (apps.isNotEmpty) {
+        if (!mounted) return;
+        final chosenApp = await TokenXUpiService.pickUpiApp(
+          context,
+          apps: apps,
+          amount: kProviderAnnualSubscriptionFee,
+          title: 'Pay ₹${kProviderAnnualSubscriptionFee.toStringAsFixed(0)}/yr via UPI',
+        );
+        if (chosenApp == null) return;
+
+        final response = await TokenXUpiService.initiateMerchantTransaction(
+          app: chosenApp.upiApplication,
+          transactionRef: txnRef,
+          amount: kProviderAnnualSubscriptionFee,
+          transactionNote: 'TokenX Provider Annual Plan',
+        );
+        if (response.status != UpiTransactionStatus.success &&
+            response.status != UpiTransactionStatus.submitted) {
+          if (mounted) {
+            _err('Membership payment ${response.status ?? 'cancelled'}. Please try again.');
+          }
+          return;
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        _err('Could not complete UPI payment: $e');
+      }
+      return;
+    }
+
+    isProviderMembershipPaid = true;
     providerMembershipExpiryDate = expiry;
     providerMembershipPurchasedDate = now;
-    final txnRef = 'SUB-${now.millisecondsSinceEpoch}';
     await LocalStorageHelper.setString('provider_membership_paid', 'true');
     await LocalStorageHelper.setString('provider_membership_expiry', expiry.toIso8601String());
     await LocalStorageHelper.setString('provider_membership_purchased', now.toIso8601String());
@@ -1062,20 +1097,6 @@ class _ProviderProfileSetupScreenState
         expiryDate: expiry,
         amount: kProviderAnnualSubscriptionFee,
       );
-    } catch (_) {}
-
-    try {
-      final apps = await UpiPay.getInstalledUpiApplications();
-      if (apps.isNotEmpty) {
-        await UpiPay.initiateTransaction(
-          amount: kProviderAnnualSubscriptionFee.toStringAsFixed(2),
-          app: apps.first.upiApplication,
-          receiverName: kTokenxUpiName,
-          receiverUpiAddress: kTokenxUpiId,
-          transactionRef: txnRef,
-          transactionNote: 'TokenX Provider Annual Plan',
-        );
-      }
     } catch (_) {}
 
     if (mounted) {
