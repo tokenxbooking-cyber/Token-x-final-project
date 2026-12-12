@@ -4,11 +4,140 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../globals.dart';
 import 'crash_shield_service.dart';
+import 'env_config.dart';
+import 'razorpay_payment_service.dart';
+
+class ProviderPaymentOutcome {
+  final bool succeeded;
+  final bool usedFallback;
+  final String paymentMethod;
+  final String transactionRef;
+  final String? message;
+
+  const ProviderPaymentOutcome({
+    required this.succeeded,
+    required this.paymentMethod,
+    required this.transactionRef,
+    this.usedFallback = false,
+    this.message,
+  });
+}
 
 /// Shared helper for TokenX verified merchant UPI payments across
 /// customer booking tokens (Rs 20) and provider subscriptions (Rs 99/yr).
 class TokenXUpiService {
   const TokenXUpiService._();
+
+  /// Shared checkout flow for the ₹99/yr Provider Annual Membership.
+  /// Launches Razorpay Checkout (under `Token-X`) when configured, otherwise
+  /// falls back cleanly to installed UPI apps or dev/emulator fallback.
+  static Future<ProviderPaymentOutcome> payProviderSubscription(
+    BuildContext context, {
+    required double amount,
+    required String transactionRef,
+    String? prefillName,
+    String? prefillEmail,
+    String? prefillContact,
+  }) async {
+    if (RazorpayPaymentService.isConfigured ||
+        EnvConfig.razorpayFunctionsBaseUrl.trim().isNotEmpty) {
+      final rzOutcome = await RazorpayPaymentService.startCheckout(
+        amountInRupees: amount,
+        description: 'Token-X Provider Annual Plan (₹${amount.toStringAsFixed(0)}/yr)',
+        paymentType: RazorpayPaymentType.providerSubscription,
+        prefillName: prefillName,
+        prefillEmail: prefillEmail,
+        prefillContact: prefillContact,
+      );
+
+      if (rzOutcome.status != RazorpayOutcomeStatus.unconfigured) {
+        if (rzOutcome.isPaid) {
+          return ProviderPaymentOutcome(
+            succeeded: true,
+            paymentMethod: 'Razorpay (Token-X)',
+            transactionRef: rzOutcome.paymentId ?? transactionRef,
+            message: rzOutcome.message,
+          );
+        }
+        return ProviderPaymentOutcome(
+          succeeded: false,
+          paymentMethod: 'Razorpay (Token-X)',
+          transactionRef: transactionRef,
+          message: rzOutcome.message,
+        );
+      }
+    }
+
+    try {
+      final apps = await loadInstalledUpiApps();
+      if (apps.isNotEmpty) {
+        if (!context.mounted) {
+          return ProviderPaymentOutcome(
+            succeeded: false,
+            paymentMethod: 'Token-X UPI',
+            transactionRef: transactionRef,
+          );
+        }
+        final chosenApp = await pickUpiApp(
+          context,
+          apps: apps,
+          amount: amount,
+          title: 'Pay ₹${amount.toStringAsFixed(0)}/yr via UPI',
+        );
+        if (chosenApp == null) {
+          return ProviderPaymentOutcome(
+            succeeded: false,
+            paymentMethod: 'Token-X UPI',
+            transactionRef: transactionRef,
+            message: 'Membership payment cancelled. Please try again.',
+          );
+        }
+
+        final response = await initiateMerchantTransaction(
+          app: chosenApp.upiApplication,
+          transactionRef: transactionRef,
+          amount: amount,
+          transactionNote: 'Token-X Provider Annual Plan',
+        );
+        if (isTransactionSuccessful(response.status)) {
+          return ProviderPaymentOutcome(
+            succeeded: true,
+            paymentMethod: 'TokenX Pay',
+            transactionRef: response.txnId?.isNotEmpty == true
+                ? response.txnId!
+                : transactionRef,
+          );
+        }
+        return ProviderPaymentOutcome(
+          succeeded: false,
+          paymentMethod: 'TokenX Pay',
+          transactionRef: transactionRef,
+          message: friendlyPaymentStatusMessage(
+            response.status,
+            label: 'Membership payment',
+          ),
+        );
+      }
+
+      // Fallback confirmation for devices without native UPI apps (e.g. emulator)
+      return ProviderPaymentOutcome(
+        succeeded: true,
+        usedFallback: true,
+        paymentMethod: 'TokenX Pay',
+        transactionRef: transactionRef,
+      );
+    } catch (e) {
+      return ProviderPaymentOutcome(
+        succeeded: false,
+        paymentMethod: 'TokenX Pay',
+        transactionRef: transactionRef,
+        message: friendlyPaymentError(
+          e,
+          fallback: 'Membership payment failed. Please try again.',
+        ),
+      );
+    }
+  }
 
   /// Returns true when the UPI app confirmed success or submitted status.
   static bool isTransactionSuccessful(UpiTransactionStatus? status) {

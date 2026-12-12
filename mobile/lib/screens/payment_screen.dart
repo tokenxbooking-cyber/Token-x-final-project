@@ -7,6 +7,8 @@ import '../globals.dart';
 import '../services/insforge_repository.dart';
 import '../services/auth_service.dart';
 import '../services/crash_shield_service.dart';
+import '../services/env_config.dart';
+import '../services/razorpay_payment_service.dart';
 import '../services/upi_payment_helper.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -50,10 +52,51 @@ class _PaymentScreenState extends State<PaymentScreen> {
   String? _statusMessage;
   bool _isError = false;
 
+  bool get _hasRazorpayEnabled =>
+      RazorpayPaymentService.isConfigured ||
+      EnvConfig.razorpayFunctionsBaseUrl.trim().isNotEmpty;
+
   @override
   void initState() {
     super.initState();
     _loadInstalledUpiApps();
+  }
+
+  Future<void> _payWithRazorpay() async {
+    if (_isProcessing) return;
+
+    setState(() {
+      _isProcessing = true;
+      _statusMessage = 'Opening Token-X Razorpay Checkout...';
+      _isError = false;
+    });
+
+    final outcome = await RazorpayPaymentService.startCheckout(
+      amountInRupees: widget.payableAmount,
+      description: 'Token-X Booking: ${widget.serviceName}',
+      paymentType: RazorpayPaymentType.bookingToken,
+      providerId: widget.providerId.isNotEmpty ? widget.providerId : kDevProviderId,
+      userId: kDevelopmentAuthBypass ? kDevCustomerId : AuthService.currentUser?.id,
+    );
+
+    if (!mounted) return;
+    if (outcome.isPaid) {
+      setState(() {
+        _statusMessage = 'Payment verified! Generating your token...';
+        _isError = false;
+      });
+      await _completeBookingAfterVerifiedPayment(
+        paymentReference: outcome.paymentId,
+        paymentLabel: 'Razorpay',
+      );
+      return;
+    }
+
+    setState(() {
+      _isProcessing = false;
+      _statusMessage = outcome.message;
+      _isError = outcome.status != RazorpayOutcomeStatus.unconfigured;
+    });
   }
 
   Future<void> _loadInstalledUpiApps() async {
@@ -110,7 +153,10 @@ class _PaymentScreenState extends State<PaymentScreen> {
           _statusMessage = 'Payment verified! Generating your token...';
           _isError = false;
         });
-        await _completeBookingAfterVerifiedPayment(response);
+        await _completeBookingAfterVerifiedPayment(
+          paymentReference: response.txnId,
+          paymentLabel: 'UPI',
+        );
       } else {
         if (!mounted) return;
         setState(() {
@@ -133,15 +179,18 @@ class _PaymentScreenState extends State<PaymentScreen> {
     }
   }
 
-  Future<void> _completeBookingAfterVerifiedPayment(UpiTransactionResponse response) async {
+  Future<void> _completeBookingAfterVerifiedPayment({
+    String? paymentReference,
+    String paymentLabel = 'UPI',
+  }) async {
     try {
       final repo = BookingRepository();
       final customerId = kDevelopmentAuthBypass
           ? kDevCustomerId
           : (AuthService.currentUser?.id ?? kDevCustomerId);
 
-      final txnIdNote = response.txnId != null && response.txnId!.isNotEmpty
-          ? ' | Txn: ${response.txnId}'
+      final txnIdNote = (paymentReference != null && paymentReference.isNotEmpty)
+          ? ' | $paymentLabel Txn: $paymentReference'
           : '';
 
       final booking = await repo.createBooking(
@@ -268,9 +317,104 @@ class _PaymentScreenState extends State<PaymentScreen> {
             ),
             const SizedBox(height: 24),
 
+            // ── Razorpay Gateway Checkout Card (Token-X) ─────────────────
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: _hasRazorpayEnabled
+                      ? const Color(0xFF0052CC)
+                      : const Color(0xFFE4E2E1),
+                  width: _hasRazorpayEnabled ? 1.5 : 1,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.03),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEFF6FF),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          Icons.shield_outlined,
+                          color: Color(0xFF0052CC),
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Razorpay Checkout · Token-X',
+                              style: GoogleFonts.poppins(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF1B1C1C),
+                              ),
+                            ),
+                            Text(
+                              'Verified UPI, GPay, PhonePe, Cards & Netbanking',
+                              style: GoogleFonts.poppins(
+                                fontSize: 11.5,
+                                color: const Color(0xFF737685),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: ElevatedButton.icon(
+                      onPressed: _isProcessing ? null : _payWithRazorpay,
+                      icon: const Icon(Icons.lock_outline, size: 18, color: Colors.white),
+                      label: Text(
+                        _hasRazorpayEnabled
+                            ? 'Pay ₹${widget.payableAmount.toStringAsFixed(0)} via Razorpay (Token-X)'
+                            : 'Pay ₹${widget.payableAmount.toStringAsFixed(0)} via Razorpay (Awaiting Key ID)',
+                        style: GoogleFonts.poppins(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _hasRazorpayEnabled
+                            ? const Color(0xFF0052CC)
+                            : const Color(0xFF475569),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 22),
+
             // ── Section Title ─────────────────────────────────────────────
             Text(
-              'Select Installed UPI App to Pay',
+              'Or Select Installed UPI App to Pay',
               style: GoogleFonts.poppins(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,

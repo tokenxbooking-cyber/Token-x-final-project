@@ -44,6 +44,13 @@ class EnvConfig {
   static const String tokenxUpiMerchantCode =
       String.fromEnvironment('TOKENX_UPI_MC', defaultValue: '');
 
+  static const String razorpayKeyId =
+      String.fromEnvironment('RAZORPAY_KEY_ID', defaultValue: '');
+  static const String razorpayMerchantName =
+      String.fromEnvironment('RAZORPAY_MERCHANT_NAME', defaultValue: '');
+  static const String razorpayFunctionsBaseUrl =
+      String.fromEnvironment('RAZORPAY_FUNCTIONS_BASE_URL', defaultValue: '');
+
   static bool get hasSupabaseConfig =>
       supabaseUrl.isNotEmpty &&
       (supabaseServiceRoleKey.isNotEmpty || supabaseAnonKey.isNotEmpty);

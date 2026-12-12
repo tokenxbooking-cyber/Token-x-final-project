@@ -118,6 +118,17 @@ String get kTokenxUpiName => EnvConfig.tokenxUpiName.isNotEmpty
     ? EnvConfig.tokenxUpiName
     : 'Token x online';
 String get kTokenxUpiMerchantCode => EnvConfig.tokenxUpiMerchantCode;
+String get kRazorpayKeyId => EnvConfig.razorpayKeyId.trim();
+String get kRazorpayMerchantName =>
+    EnvConfig.razorpayMerchantName.trim().isNotEmpty
+        ? EnvConfig.razorpayMerchantName.trim()
+        : 'Token-X';
+String get kRazorpayFunctionsBaseUrl {
+  final custom = EnvConfig.razorpayFunctionsBaseUrl.trim();
+  if (custom.isNotEmpty) return custom.replaceAll(RegExp(r'/+$'), '');
+  final base = EnvConfig.supabaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+  return base.isNotEmpty ? '$base/functions/v1' : '';
+}
 bool isProviderMembershipPaid = false;
 DateTime? providerMembershipExpiryDate;
 DateTime? providerMembershipPurchasedDate;

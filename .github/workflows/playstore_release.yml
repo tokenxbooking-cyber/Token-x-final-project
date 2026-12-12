@@ -75,7 +75,8 @@ jobs:
             test/location_guard_test.dart \
             test/provider_map_discovery_test.dart \
             test/provider_profile_setup_test.dart \
-            test/nearby_providers_test.dart
+            test/nearby_providers_test.dart \
+            test/razorpay_payment_test.dart
 
       - name: Assemble .env.local from GitHub Secrets
         env:
@@ -92,6 +93,9 @@ jobs:
           FIREBASE_STORAGE_BUCKET: ${{ secrets.FIREBASE_STORAGE_BUCKET }}
           FIREBASE_MEASUREMENT_ID: ${{ secrets.FIREBASE_MEASUREMENT_ID }}
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          RAZORPAY_KEY_ID: ${{ secrets.RAZORPAY_KEY_ID }}
+          RAZORPAY_MERCHANT_NAME: ${{ secrets.RAZORPAY_MERCHANT_NAME }}
+          RAZORPAY_FUNCTIONS_BASE_URL: ${{ secrets.RAZORPAY_FUNCTIONS_BASE_URL }}
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$FIREBASE_API_KEY" ]; then
             echo "ERROR: Missing required GitHub Secrets (SUPABASE_URL, FIREBASE_API_KEY, etc.)."
@@ -111,6 +115,9 @@ jobs:
             printf 'FIREBASE_STORAGE_BUCKET=%s\n' "$FIREBASE_STORAGE_BUCKET"
             printf 'FIREBASE_MEASUREMENT_ID=%s\n' "$FIREBASE_MEASUREMENT_ID"
             printf 'GOOGLE_WEB_CLIENT_ID=%s\n' "$GOOGLE_WEB_CLIENT_ID"
+            printf 'RAZORPAY_KEY_ID=%s\n' "$RAZORPAY_KEY_ID"
+            printf 'RAZORPAY_MERCHANT_NAME=%s\n' "${RAZORPAY_MERCHANT_NAME:-Token-X}"
+            printf 'RAZORPAY_FUNCTIONS_BASE_URL=%s\n' "$RAZORPAY_FUNCTIONS_BASE_URL"
           } > .env.local
 
       - name: Configure Android release signing keystore

@@ -1040,40 +1040,18 @@ class _ProviderProfileSetupScreenState
     final expiry = now.add(const Duration(days: kProviderSubscriptionDurationDays));
     final txnRef = 'SUB-${now.millisecondsSinceEpoch}';
 
-    try {
-      final apps = await TokenXUpiService.loadInstalledUpiApps();
-      if (apps.isNotEmpty) {
-        if (!mounted) return;
-        final chosenApp = await TokenXUpiService.pickUpiApp(
-          context,
-          apps: apps,
-          amount: kProviderAnnualSubscriptionFee,
-          title: 'Pay ₹${kProviderAnnualSubscriptionFee.toStringAsFixed(0)}/yr via UPI',
-        );
-        if (chosenApp == null) return;
+    final outcome = await TokenXUpiService.payProviderSubscription(
+      context,
+      amount: kProviderAnnualSubscriptionFee,
+      transactionRef: txnRef,
+      prefillName: _nameCtrl.text.trim().isNotEmpty ? _nameCtrl.text.trim() : null,
+      prefillEmail: userEmail.isNotEmpty ? userEmail : null,
+      prefillContact: _phoneCtrl.text.trim().isNotEmpty ? _phoneCtrl.text.trim() : null,
+    );
 
-        final response = await TokenXUpiService.initiateMerchantTransaction(
-          app: chosenApp.upiApplication,
-          transactionRef: txnRef,
-          amount: kProviderAnnualSubscriptionFee,
-          transactionNote: 'TokenX Provider Annual Plan',
-        );
-        if (!TokenXUpiService.isTransactionSuccessful(response.status)) {
-          if (mounted) {
-            _err(TokenXUpiService.friendlyPaymentStatusMessage(
-              response.status,
-              label: 'Membership payment',
-            ));
-          }
-          return;
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        _err(TokenXUpiService.friendlyPaymentError(
-          e,
-          fallback: 'Membership payment failed. Please try again.',
-        ));
+    if (!outcome.succeeded) {
+      if (mounted && outcome.message != null) {
+        _err(outcome.message!);
       }
       return;
     }
@@ -1094,8 +1072,8 @@ class _ProviderProfileSetupScreenState
         'valid_from': now.toIso8601String(),
         'valid_until': expiry.toIso8601String(),
         'status': 'ACTIVE',
-        'payment_method': 'TokenX Pay',
-        'transaction_ref': txnRef,
+        'payment_method': outcome.paymentMethod,
+        'transaction_ref': outcome.transactionRef,
       }
     ];
     providerMembershipHistory = hist;

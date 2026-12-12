@@ -5348,50 +5348,25 @@ class _ProviderDashboardScreenState
   }
 
   Future<void> _payProviderSubscription() async {
-    try {
-      final txnRef = 'SUB-${DateTime.now().millisecondsSinceEpoch}';
-      final apps = await TokenXUpiService.loadInstalledUpiApps();
-      if (apps.isNotEmpty) {
-        if (!mounted) return;
-        final chosenApp = await TokenXUpiService.pickUpiApp(
-          context,
-          apps: apps,
-          amount: kProviderAnnualSubscriptionFee,
-          title: 'Pay ₹${kProviderAnnualSubscriptionFee.toStringAsFixed(0)}/yr via UPI',
-        );
-        if (chosenApp == null) return;
-
-        final response = await TokenXUpiService.initiateMerchantTransaction(
-          app: chosenApp.upiApplication,
-          transactionRef: txnRef,
-          amount: kProviderAnnualSubscriptionFee,
-          transactionNote: 'TokenX Provider Annual Plan',
-        );
-        if (TokenXUpiService.isTransactionSuccessful(response.status)) {
-          await _recordMembershipActivation(
-            amount: kProviderAnnualSubscriptionFee,
-            transactionRef: txnRef,
-            paymentMethod: 'TokenX Pay',
-          );
-          if (mounted) _showSubscriptionSuccessDialog(providerMembershipExpiryDate!);
-        } else {
-          _snack(TokenXUpiService.friendlyPaymentStatusMessage(
-            response.status,
-            label: 'Membership payment',
-          ));
-        }
-      } else {
-        // Fallback for emulator / devices without native UPI apps
-        await _recordMembershipActivation(
-          amount: kProviderAnnualSubscriptionFee,
-          transactionRef: txnRef,
-          paymentMethod: 'TokenX Pay',
-        );
-        if (mounted) _showSubscriptionSuccessDialog(providerMembershipExpiryDate!);
+    final txnRef = 'SUB-${DateTime.now().millisecondsSinceEpoch}';
+    final outcome = await TokenXUpiService.payProviderSubscription(
+      context,
+      amount: kProviderAnnualSubscriptionFee,
+      transactionRef: txnRef,
+    );
+    if (!outcome.succeeded) {
+      if (outcome.message != null) {
+        _snack(outcome.message!);
       }
-    } catch (e) {
-      _snack('Please complete payment via any UPI app to activate your membership.');
+      return;
     }
+
+    await _recordMembershipActivation(
+      amount: kProviderAnnualSubscriptionFee,
+      transactionRef: outcome.transactionRef,
+      paymentMethod: outcome.paymentMethod,
+    );
+    if (mounted) _showSubscriptionSuccessDialog(providerMembershipExpiryDate!);
   }
 
   void _showMembershipHistorySheet() {

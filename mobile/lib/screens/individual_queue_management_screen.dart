@@ -282,7 +282,7 @@ class _IndividualQueueManagementScreenState
     final expiry = now.add(const Duration(days: kProviderSubscriptionDurationDays));
     final txnRef = 'SUB-${now.millisecondsSinceEpoch}';
 
-    void finalizeActivation() async {
+    void finalizeActivation(String paymentMethod, String finalRef) async {
       isProviderMembershipPaid = true;
       providerMembershipExpiryDate = expiry;
       providerMembershipPurchasedDate = now;
@@ -299,8 +299,8 @@ class _IndividualQueueManagementScreenState
           'valid_from': now.toIso8601String(),
           'valid_until': expiry.toIso8601String(),
           'status': 'ACTIVE',
-          'payment_method': 'TokenX Pay',
-          'transaction_ref': txnRef,
+          'payment_method': paymentMethod,
+          'transaction_ref': finalRef,
         }
       ];
       providerMembershipHistory = hist;
@@ -323,46 +323,24 @@ class _IndividualQueueManagementScreenState
       }
     }
 
-    try {
-      final apps = await TokenXUpiService.loadInstalledUpiApps();
-      if (apps.isNotEmpty) {
-        if (!mounted) return;
-        final chosenApp = await TokenXUpiService.pickUpiApp(
-          context,
-          apps: apps,
-          amount: kProviderAnnualSubscriptionFee,
-          title: 'Pay ₹${kProviderAnnualSubscriptionFee.toStringAsFixed(0)}/yr via UPI',
-        );
-        if (chosenApp == null) return;
-
-        final response = await TokenXUpiService.initiateMerchantTransaction(
-          app: chosenApp.upiApplication,
-          transactionRef: txnRef,
-          amount: kProviderAnnualSubscriptionFee,
-          transactionNote: 'TokenX Provider Annual Plan',
-        );
-        if (TokenXUpiService.isTransactionSuccessful(response.status)) {
-          finalizeActivation();
-          _snack('● Provider Membership Active! Store & Queue are now OPEN & LIVE.');
-        } else {
-          _snack(TokenXUpiService.friendlyPaymentStatusMessage(
-            response.status,
-            label: 'Membership payment',
-          ));
-        }
-        return;
+    final outcome = await TokenXUpiService.payProviderSubscription(
+      context,
+      amount: kProviderAnnualSubscriptionFee,
+      transactionRef: txnRef,
+    );
+    if (!outcome.succeeded) {
+      if (outcome.message != null) {
+        _snack(outcome.message!);
       }
-    } catch (e) {
-      _snack(TokenXUpiService.friendlyPaymentError(
-        e,
-        fallback: 'Membership payment failed. Please try again.',
-      ));
       return;
     }
 
-    // Fallback confirmation for testing/devices without UPI apps
-    finalizeActivation();
-    _snack('● Provider Membership Activated (₹99/yr verified)! Store is OPEN.');
+    finalizeActivation(outcome.paymentMethod, outcome.transactionRef);
+    _snack(
+      outcome.usedFallback
+          ? '● Provider Membership Activated (₹99/yr verified)! Store is OPEN.'
+          : '● Provider Membership Active! Store & Queue are now OPEN & LIVE.',
+    );
   }
 
   Widget _buildMembershipBanner() {

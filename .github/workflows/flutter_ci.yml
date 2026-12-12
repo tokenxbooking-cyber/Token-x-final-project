@@ -47,4 +47,5 @@ jobs:
             test/location_guard_test.dart \
             test/provider_map_discovery_test.dart \
             test/provider_profile_setup_test.dart \
-            test/nearby_providers_test.dart
+            test/nearby_providers_test.dart \
+            test/razorpay_payment_test.dart
