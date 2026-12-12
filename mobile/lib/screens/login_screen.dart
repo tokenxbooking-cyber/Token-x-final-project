@@ -9,6 +9,7 @@ import 'forgot_password_screen.dart';
 import '../services/auth_service.dart';
 import 'phone_auth_screen.dart';
 import '../services/local_storage_helper.dart';
+import '../services/crash_shield_service.dart';
 
 import '../globals.dart';
 
@@ -46,13 +47,18 @@ class _LoginScreenState extends State<LoginScreen> {
       } catch (_) {}
       if (!mounted) return;
       await _routeUserAfterLogin(session.user.id, email: _emailController.text.trim());
-    } catch (e) {
+    } catch (e, st) {
       if (!mounted) return;
-      final msg = e.toString().replaceAll('Exception: ', '').replaceAll(RegExp(r'\[.*?\]'), '').trim();
+      final msg = CrashShieldService.instance.reportAndFormat(
+        'email_login',
+        e,
+        stack: st,
+        fallback: 'Login failed. Please check your credentials.',
+      );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            msg.isNotEmpty ? msg : 'Login failed. Please check your credentials.',
+            msg,
             style: GoogleFonts.poppins(fontSize: 13, color: Colors.white),
           ),
           backgroundColor: const Color(0xFFC62828),
@@ -76,13 +82,18 @@ class _LoginScreenState extends State<LoginScreen> {
       } catch (_) {}
       if (!mounted) return;
       await _routeUserAfterLogin(session.user.id, email: session.user.email);
-    } catch (e) {
+    } catch (e, st) {
       if (!mounted) return;
-      final msg = e.toString().replaceAll('Exception: ', '').replaceAll(RegExp(r'\[.*?\]'), '').trim();
+      final msg = CrashShieldService.instance.reportAndFormat(
+        'google_login',
+        e,
+        stack: st,
+        fallback: 'Google sign-in failed. Please try again.',
+      );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            msg.isNotEmpty ? msg : 'Google sign-in failed. Please try again.',
+            msg,
             style: GoogleFonts.poppins(fontSize: 13, color: Colors.white),
           ),
           backgroundColor: const Color(0xFFC62828),

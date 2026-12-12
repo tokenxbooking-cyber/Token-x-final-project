@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../services/auth_service.dart';
 import '../services/insforge_repository.dart';
 import '../services/local_storage_helper.dart';
+import '../services/crash_shield_service.dart';
 import 'profile_setup_screen.dart';
 import 'verification_pending_screen.dart';
 import 'home_screen.dart';
@@ -103,11 +104,18 @@ class _FirebaseOtpScreenState extends State<FirebaseOtpScreen> {
 
       if (!mounted) return;
       await _navigateNext();
-    } catch (e) {
+    } catch (e, st) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceAll('Exception: ', '')),
+          content: Text(
+            CrashShieldService.instance.reportAndFormat(
+              'otp_verify',
+              e,
+              stack: st,
+              fallback: 'Verification failed. Please check the code and try again.',
+            ),
+          ),
           backgroundColor: const Color(0xFFBA1A1A),
         ),
       );
@@ -138,11 +146,18 @@ class _FirebaseOtpScreenState extends State<FirebaseOtpScreen> {
           backgroundColor: Color(0xFF25D366),
         ),
       );
-    } catch (e) {
+    } catch (e, st) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Resend failed: ${e.toString().replaceAll('Exception: ', '')}'),
+          content: Text(
+            CrashShieldService.instance.reportAndFormat(
+              'otp_resend',
+              e,
+              stack: st,
+              fallback: 'Could not resend verification code. Please try again.',
+            ),
+          ),
           backgroundColor: const Color(0xFFBA1A1A),
         ),
       );

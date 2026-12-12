@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_upi_india/flutter_upi_india.dart';
 
 import '../models/enums.dart';
 import '../models/provider_model.dart';
@@ -28,6 +27,7 @@ import 'home_screen.dart';
 import 'role_selection_screen.dart';
 import '../services/permissions_service.dart';
 import '../services/app_update_service.dart';
+import '../services/crash_shield_service.dart';
 import '../services/upi_payment_helper.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -932,23 +932,32 @@ class _ProviderDashboardScreenState
           body: Center(child: CircularProgressIndicator())),
       error: (e, _) => Scaffold(
         body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('Error: $e'),
-              const SizedBox(height: 16),
-              ElevatedButton(
-                onPressed: () async {
-                  await AuthService.signOut();
-                  if (!context.mounted) return;
-                  Navigator.of(context).pushAndRemoveUntil(
-                    MaterialPageRoute(builder: (_) => const LoginScreen()),
-                    (route) => false,
-                  );
-                },
-                child: const Text('Sign Out'),
-              ),
-            ],
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  CrashShieldService.friendlyUserMessage(
+                    e,
+                    fallback: 'Could not load your provider dashboard right now. Please try again or sign in again.',
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton(
+                  onPressed: () async {
+                    await AuthService.signOut();
+                    if (!context.mounted) return;
+                    Navigator.of(context).pushAndRemoveUntil(
+                      MaterialPageRoute(builder: (_) => const LoginScreen()),
+                      (route) => false,
+                    );
+                  },
+                  child: const Text('Sign Out'),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -4205,10 +4214,19 @@ class _ProviderDashboardScreenState
                         ),
                       );
                     }
-                  } catch (e) {
+                  } catch (e, st) {
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Failed to update photo: $e')),
+                        SnackBar(
+                          content: Text(
+                            CrashShieldService.instance.reportAndFormat(
+                              'provider_photo_update',
+                              e,
+                              stack: st,
+                              fallback: 'Could not update business photo. Please try again.',
+                            ),
+                          ),
+                        ),
                       );
                     }
                   }
@@ -5164,8 +5182,17 @@ class _ProviderDashboardScreenState
       if (mounted) {
         _showSubscriptionSuccessDialog(providerMembershipExpiryDate!, isPromo: true, promoCode: code);
       }
-    } catch (e) {
-      if (mounted) _snack('Failed to activate membership: $e');
+    } catch (e, st) {
+      if (mounted) {
+        _snack(
+          CrashShieldService.instance.reportAndFormat(
+            'provider_promo_activate',
+            e,
+            stack: st,
+            fallback: 'Could not activate membership right now. Please try again.',
+          ),
+        );
+      }
     }
   }
 
@@ -5340,8 +5367,7 @@ class _ProviderDashboardScreenState
           amount: kProviderAnnualSubscriptionFee,
           transactionNote: 'TokenX Provider Annual Plan',
         );
-        if (response.status == UpiTransactionStatus.success ||
-            response.status == UpiTransactionStatus.submitted) {
+        if (TokenXUpiService.isTransactionSuccessful(response.status)) {
           await _recordMembershipActivation(
             amount: kProviderAnnualSubscriptionFee,
             transactionRef: txnRef,
@@ -5349,7 +5375,10 @@ class _ProviderDashboardScreenState
           );
           if (mounted) _showSubscriptionSuccessDialog(providerMembershipExpiryDate!);
         } else {
-          _snack('Subscription payment ${response.status ?? 'cancelled'}');
+          _snack(TokenXUpiService.friendlyPaymentStatusMessage(
+            response.status,
+            label: 'Membership payment',
+          ));
         }
       } else {
         // Fallback for emulator / devices without native UPI apps
@@ -6127,10 +6156,21 @@ class _ProviderDashboardScreenState
                                   ),
                                 );
                               }
-                            } catch (e) {
+                            } catch (e, st) {
                               if (mounted) {
                                 ScaffoldMessenger.of(this.context).showSnackBar(
-                                  SnackBar(content: Text('Error saving: $e', style: GoogleFonts.poppins()), backgroundColor: Colors.red),
+                                  SnackBar(
+                                    content: Text(
+                                      CrashShieldService.instance.reportAndFormat(
+                                        'provider_hours_save',
+                                        e,
+                                        stack: st,
+                                        fallback: 'Could not save working hours. Please try again.',
+                                      ),
+                                      style: GoogleFonts.poppins(),
+                                    ),
+                                    backgroundColor: Colors.red,
+                                  ),
                                 );
                               }
                             }
@@ -6279,13 +6319,24 @@ class _ProviderDashboardScreenState
                                           (_) => false,
                                         );
                                       }
-                                    } catch (e) {
+                                    } catch (e, st) {
                                       if (ctx.mounted) {
                                         setDialogState(() => isDeleting = false);
                                       }
                                       if (mounted) {
                                         ScaffoldMessenger.of(this.context).showSnackBar(
-                                          SnackBar(content: Text('Failed to delete: $e', style: GoogleFonts.poppins()), backgroundColor: Colors.red),
+                                          SnackBar(
+                                            content: Text(
+                                              CrashShieldService.instance.reportAndFormat(
+                                                'provider_delete_account',
+                                                e,
+                                                stack: st,
+                                                fallback: 'Could not delete account right now. Please try again.',
+                                              ),
+                                              style: GoogleFonts.poppins(),
+                                            ),
+                                            backgroundColor: Colors.red,
+                                          ),
                                         );
                                       }
                                     }

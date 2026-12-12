@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/auth_service.dart';
 import '../services/whatsapp_service.dart';
+import '../services/crash_shield_service.dart';
 import 'reset_password_screen.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
@@ -79,9 +80,16 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           ),
         ),
       );
-    } catch (e) {
+    } catch (e, st) {
       if (mounted) {
-        setState(() => _errorMessage = e.toString().replaceAll('Exception: ', ''));
+        setState(() {
+          _errorMessage = CrashShieldService.instance.reportAndFormat(
+            'forgot_pw_whatsapp',
+            e,
+            stack: st,
+            fallback: 'Could not send reset code right now. Please try again.',
+          );
+        });
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -136,12 +144,22 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       } else if (e.code == 'too-many-requests') {
         msg = 'Too many requests. Please wait a few minutes before trying again.';
       } else if (e.message != null && e.message!.isNotEmpty) {
-        msg = e.message!;
+        msg = CrashShieldService.friendlyUserMessage(
+          e.message!,
+          fallback: 'Could not send reset email right now. Please try again.',
+        );
       }
       if (mounted) setState(() => _errorMessage = msg);
-    } catch (e) {
+    } catch (e, st) {
       if (mounted) {
-        setState(() => _errorMessage = e.toString().replaceAll('Exception: ', ''));
+        setState(() {
+          _errorMessage = CrashShieldService.instance.reportAndFormat(
+            'forgot_pw_email',
+            e,
+            stack: st,
+            fallback: 'Could not send reset email right now. Please try again.',
+          );
+        });
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);

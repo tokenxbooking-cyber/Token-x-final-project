@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'dart:async';
 import '../services/insforge_repository.dart';
+import '../services/crash_shield_service.dart';
 import 'home_screen.dart';
 import 'search_screen.dart';
 import 'booking_history_screen.dart';
@@ -150,10 +151,20 @@ class _LiveQueueTrackingScreenState extends State<LiveQueueTrackingScreen>
           const SnackBar(content: Text('Booking cancelled.')));
       Navigator.pushReplacement(
           context, MaterialPageRoute(builder: (_) => const HomeScreen()));
-    } catch (e) {
+    } catch (e, st) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Error: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            CrashShieldService.instance.reportAndFormat(
+              'booking_cancel',
+              e,
+              stack: st,
+              fallback: 'Could not cancel booking right now. Please try again.',
+            ),
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _isCancelling = false);
     }

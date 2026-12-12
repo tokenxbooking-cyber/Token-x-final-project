@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_upi_india/flutter_upi_india.dart';
 import 'package:mobile/services/crash_shield_service.dart';
 import 'package:mobile/services/local_backup_service.dart';
 import 'package:mobile/services/local_storage_helper.dart';
+import 'package:mobile/services/upi_payment_helper.dart';
 import 'package:mobile/widgets/consumer_safe_fallback.dart';
 
 void main() {
@@ -165,6 +167,67 @@ void main() {
       await tester.pump();
 
       expect(find.text('Recovered Content'), findsOneWidget);
+    });
+  });
+
+  group('Real-time user-friendly error & UPI status formatting', () {
+    test('friendlyUserMessage replaces code/enum/system errors with real-time messages', () {
+      expect(
+        CrashShieldService.friendlyUserMessage('UpiTransactionStatus.failure'),
+        'Payment failed. Please try again.',
+      );
+      expect(
+        CrashShieldService.friendlyUserMessage('system.failure.payment'),
+        'Something went wrong. Please try again.',
+      );
+      expect(
+        CrashShieldService.friendlyUserMessage(
+          'PostgrestException(message: invalid jwt, code: PGRST301)',
+          fallback: 'Could not save your booking. Please try again.',
+        ),
+        'Your session has expired. Please sign in again.',
+      );
+      expect(
+        CrashShieldService.friendlyUserMessage(
+          'SocketException: Failed host lookup',
+        ),
+        'Unable to connect right now. Please check your internet connection and try again.',
+      );
+      expect(
+        CrashShieldService.friendlyUserMessage(
+          Exception('Invalid or expired OTP code.'),
+        ),
+        'Invalid or expired OTP code.',
+      );
+    });
+
+    test('TokenXUpiService maps UpiTransactionStatus cleanly without NPCI or enum leaks', () {
+      final failureMsg = TokenXUpiService.friendlyPaymentStatusMessage(
+        UpiTransactionStatus.failure,
+      );
+      expect(failureMsg, 'Payment failed. Please try again.');
+      expect(failureMsg, isNot(contains('NPCI')));
+      expect(failureMsg, isNot(contains('UpiTransactionStatus')));
+
+      expect(
+        TokenXUpiService.friendlyPaymentStatusMessage(
+          null,
+          label: 'Membership payment',
+        ),
+        'Membership payment cancelled. Please try again.',
+      );
+      expect(
+        TokenXUpiService.isTransactionSuccessful(UpiTransactionStatus.success),
+        isTrue,
+      );
+      expect(
+        TokenXUpiService.isTransactionSuccessful(UpiTransactionStatus.submitted),
+        isTrue,
+      );
+      expect(
+        TokenXUpiService.isTransactionSuccessful(UpiTransactionStatus.failure),
+        isFalse,
+      );
     });
   });
 }

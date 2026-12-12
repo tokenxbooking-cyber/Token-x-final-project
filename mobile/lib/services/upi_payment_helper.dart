@@ -3,11 +3,53 @@ import 'package:flutter_upi_india/flutter_upi_india.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../globals.dart';
+import 'crash_shield_service.dart';
 
 /// Shared helper for TokenX verified merchant UPI payments across
 /// customer booking tokens (Rs 20) and provider subscriptions (Rs 49/yr).
 class TokenXUpiService {
   const TokenXUpiService._();
+
+  /// Returns true when the UPI app confirmed success or submitted status.
+  static bool isTransactionSuccessful(UpiTransactionStatus? status) {
+    return status == UpiTransactionStatus.success ||
+        status == UpiTransactionStatus.submitted;
+  }
+
+  /// Maps native [UpiTransactionStatus] enum values into clean, real-time
+  /// user-facing text so enum identifiers never leak into UI messages.
+  static String friendlyPaymentStatusMessage(
+    UpiTransactionStatus? status, {
+    String label = 'Payment',
+  }) {
+    switch (status) {
+      case UpiTransactionStatus.success:
+        return '$label successful.';
+      case UpiTransactionStatus.submitted:
+        return '$label submitted for processing.';
+      case UpiTransactionStatus.failure:
+        return '$label failed. Please try again.';
+      case UpiTransactionStatus.failedToLaunch:
+        return 'Could not open the selected UPI app. Please try another UPI app.';
+      case UpiTransactionStatus.launched:
+        return '$label opened in your UPI app.';
+      case null:
+        return '$label cancelled. Please try again.';
+    }
+  }
+
+  /// Formats any UPI plugin or network exception into a real-time message
+  /// while logging sanitized details to CrashShield.
+  static String friendlyPaymentError(
+    Object error, {
+    String fallback = 'Payment failed. Please try again.',
+  }) {
+    return CrashShieldService.instance.reportAndFormat(
+      'upi_payment',
+      error,
+      fallback: fallback,
+    );
+  }
 
   /// Discovers all installed UPI payment apps on the device.
   static Future<List<ApplicationMeta>> loadInstalledUpiApps() {

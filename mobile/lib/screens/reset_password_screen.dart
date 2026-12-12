@@ -8,6 +8,7 @@ import 'home_screen.dart';
 import '../globals.dart';
 import '../services/whatsapp_service.dart';
 import '../services/insforge_repository.dart';
+import '../services/crash_shield_service.dart';
 
 class ResetPasswordScreen extends StatefulWidget {
   final String email;
@@ -411,11 +412,18 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
-    } catch (e) {
+    } catch (e, st) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Failed to resend: ${e.toString().replaceAll('Exception: ', '')}'),
+          content: Text(
+            CrashShieldService.instance.reportAndFormat(
+              'reset_resend_whatsapp',
+              e,
+              stack: st,
+              fallback: 'Could not resend verification code. Please try again.',
+            ),
+          ),
           backgroundColor: const Color(0xFFBA1A1A),
           behavior: SnackBarBehavior.floating,
         ),
@@ -441,11 +449,18 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
-    } catch (e) {
+    } catch (e, st) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Failed to resend: $e'),
+          content: Text(
+            CrashShieldService.instance.reportAndFormat(
+              'reset_resend_email',
+              e,
+              stack: st,
+              fallback: 'Could not resend reset email right now. Please try again.',
+            ),
+          ),
           backgroundColor: const Color(0xFFBA1A1A),
           behavior: SnackBarBehavior.floating,
         ),

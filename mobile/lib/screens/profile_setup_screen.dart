@@ -8,6 +8,7 @@ import '../services/auth_service.dart';
 import '../services/notification_service.dart';
 import '../services/whatsapp_service.dart';
 import '../services/local_storage_helper.dart';
+import '../services/crash_shield_service.dart';
 
 class ProfileSetupScreen extends StatefulWidget {
   const ProfileSetupScreen({super.key});
@@ -70,12 +71,19 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
       setState(() => _isSendingOtp = false);
 
       await _showOtpVerificationSheet(formattedPhone);
-    } catch (e) {
+    } catch (e, st) {
       if (!mounted) return;
       setState(() => _isSendingOtp = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Failed to send OTP: ${e.toString().replaceAll('Exception: ', '')}'),
+          content: Text(
+            CrashShieldService.instance.reportAndFormat(
+              'profile_send_otp',
+              e,
+              stack: st,
+              fallback: 'Could not send verification code. Please try again.',
+            ),
+          ),
           backgroundColor: const Color(0xFFBA1A1A),
         ),
       );
@@ -486,10 +494,20 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
         MaterialPageRoute(builder: (context) => const HomeScreen()),
         (route) => false,
       );
-    } catch (e) {
+    } catch (e, st) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Failed to save profile: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            CrashShieldService.instance.reportAndFormat(
+              'profile_save',
+              e,
+              stack: st,
+              fallback: 'Could not save your profile right now. Please try again.',
+            ),
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }

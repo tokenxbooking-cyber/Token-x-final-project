@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:flutter_upi_india/flutter_upi_india.dart';
 import 'package:geolocator/geolocator.dart';
 
 import 'kyc_screen_service_providers.dart';
@@ -18,6 +17,7 @@ import '../services/geocoding_service.dart';
 import '../services/image_upload_service.dart';
 import '../services/local_storage_helper.dart';
 import '../services/location_service.dart';
+import '../services/crash_shield_service.dart';
 import '../services/upi_payment_helper.dart';
 import '../widgets/location_guard_dialog.dart';
 import '../widgets/add_service_sheet.dart';
@@ -712,9 +712,14 @@ class _ProviderProfileSetupScreenState
           );
         }
       }
-    } catch (e) {
+    } catch (e, st) {
       if (!mounted) return;
-      _err('Failed to save: $e');
+      _err(CrashShieldService.instance.reportAndFormat(
+        'provider_setup_save',
+        e,
+        stack: st,
+        fallback: 'Could not save your listing right now. Please try again.',
+      ));
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -1053,17 +1058,22 @@ class _ProviderProfileSetupScreenState
           amount: kProviderAnnualSubscriptionFee,
           transactionNote: 'TokenX Provider Annual Plan',
         );
-        if (response.status != UpiTransactionStatus.success &&
-            response.status != UpiTransactionStatus.submitted) {
+        if (!TokenXUpiService.isTransactionSuccessful(response.status)) {
           if (mounted) {
-            _err('Membership payment ${response.status ?? 'cancelled'}. Please try again.');
+            _err(TokenXUpiService.friendlyPaymentStatusMessage(
+              response.status,
+              label: 'Membership payment',
+            ));
           }
           return;
         }
       }
     } catch (e) {
       if (mounted) {
-        _err('Could not complete UPI payment: $e');
+        _err(TokenXUpiService.friendlyPaymentError(
+          e,
+          fallback: 'Membership payment failed. Please try again.',
+        ));
       }
       return;
     }

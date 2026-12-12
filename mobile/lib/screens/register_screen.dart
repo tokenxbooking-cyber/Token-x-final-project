@@ -9,6 +9,7 @@ import 'phone_auth_screen.dart';
 import 'profile_setup_screen.dart';
 import 'role_selection_screen.dart';
 import '../services/local_storage_helper.dart';
+import '../services/crash_shield_service.dart';
 import '../globals.dart';
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -85,10 +86,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
         context,
         MaterialPageRoute(builder: (context) => const LoginScreen()),
       );
-    } catch (e) {
+    } catch (e, st) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString().replaceAll('Exception: ', ''))),
+        SnackBar(
+          content: Text(
+            CrashShieldService.instance.reportAndFormat(
+              'email_register',
+              e,
+              stack: st,
+              fallback: 'Registration failed. Please check your details and try again.',
+            ),
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -158,10 +168,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
           MaterialPageRoute(builder: (context) => const RoleSelectionScreen()),
         );
       }
-    } catch (e) {
+    } catch (e, st) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString().replaceAll('Exception: ', ''))),
+        SnackBar(
+          content: Text(
+            CrashShieldService.instance.reportAndFormat(
+              'google_register',
+              e,
+              stack: st,
+              fallback: 'Google sign-up failed. Please try again.',
+            ),
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _isLoading = false);

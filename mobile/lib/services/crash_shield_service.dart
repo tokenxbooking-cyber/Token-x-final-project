@@ -185,6 +185,139 @@ class CrashShieldService {
     return msg;
   }
 
+  /// Converts an internal exception or system/enum error into a concise,
+  /// real-time user-facing message so internal codes (e.g. `UpiTransactionStatus.failure`,
+  /// `PostgrestException`, stack traces) are never exposed in popups.
+  static String friendlyUserMessage(
+    Object error, {
+    String fallback = 'Something went wrong. Please try again.',
+  }) {
+    if (isNetworkError(error)) {
+      return 'Unable to connect right now. Please check your internet connection and try again.';
+    }
+
+    var cleaned = error
+        .toString()
+        .replaceAll('\r', ' ')
+        .replaceAll('\n', ' ')
+        .replaceFirst(RegExp(r'^(Exception|Error):\s*'), '')
+        .trim();
+    if (cleaned.isEmpty) return fallback;
+
+    final lower = cleaned.toLowerCase();
+
+    // UPI payment statuses & platform channel errors
+    if (lower.contains('upitransactionstatus.failure') ||
+        lower.contains('payment_failed') ||
+        lower.contains('payment failed') ||
+        lower.contains('transaction failed')) {
+      return 'Payment failed. Please try again.';
+    }
+    if (lower.contains('upitransactionstatus.submitted')) {
+      return 'Payment submitted and awaiting confirmation from your UPI app.';
+    }
+    if (lower.contains('upitransactionstatus.failedtolaunch') ||
+        lower.contains('activity_unavailable') ||
+        lower.contains('failed_to_open_app') ||
+        lower.contains('no activity found')) {
+      return 'Could not open the selected UPI app. Please try another UPI app.';
+    }
+    if (lower.contains('upitransactionstatus.') ||
+        lower.contains('cancelled by user') ||
+        lower.contains('transaction cancelled')) {
+      return 'Payment was cancelled. Please try again.';
+    }
+
+    // Session, permission & conflict patterns
+    if (lower.contains('not logged in') ||
+        lower.contains('not signed in') ||
+        lower.contains('jwt expired') ||
+        lower.contains('invalid jwt') ||
+        lower.contains('unauthorized') ||
+        lower.contains('statuscode: 401')) {
+      return 'Your session has expired. Please sign in again.';
+    }
+    if (lower.contains('permission denied') ||
+        lower.contains('row-level security') ||
+        lower.contains('statuscode: 403')) {
+      return 'You do not have permission to perform this action.';
+    }
+    if (lower.contains('23505') || lower.contains('duplicate key')) {
+      return 'This entry already exists.';
+    }
+    if (lower.contains('camera_access_denied') ||
+        lower.contains('photo_access_denied') ||
+        lower.contains('location services are disabled')) {
+      return 'Permission is required in device settings. Please allow access and try again.';
+    }
+
+    if (_looksTechnical(cleaned) || cleaned.length > 160) {
+      return fallback;
+    }
+
+    return cleaned;
+  }
+
+  static bool _looksTechnical(String msg) {
+    final lower = msg.toLowerCase();
+    const technicalTokens = [
+      'postgrestexception',
+      'insforgeexception',
+      'platformexception',
+      'formatexception',
+      'stateerror',
+      'assertionerror',
+      'nosuchmethoderror',
+      'typeerror',
+      'rangeerror',
+      'firebaseauthexception',
+      'googlesigninexception',
+      'clientexception',
+      'socketexception',
+      'timeoutexception',
+      'handshakeexception',
+      'null check operator',
+      'failed assertion',
+      'package:',
+      '.dart',
+      'http/1.',
+      'https://',
+      'http://',
+      'statuscode',
+      'pgrst',
+      'sqlstate',
+      'stacktrace',
+      '<html',
+    ];
+    for (final token in technicalTokens) {
+      if (lower.contains(token)) return true;
+    }
+    // Dotted system/enum identifiers such as `system.failure.payment` or `FooBar.baz`
+    if (RegExp(r'\b[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z0-9_.]+\b')
+        .hasMatch(msg)) {
+      return true;
+    }
+    if (RegExp(r'\b[A-Z][A-Za-z0-9]+(Exception|Error|Status)\b').hasMatch(msg)) {
+      return true;
+    }
+    if (msg.contains('{') || msg.contains('}') || msg.contains('[')) {
+      return true;
+    }
+    return false;
+  }
+
+  /// Records a sanitized error into CrashShield's ring buffer and returns a
+  /// clean, real-time message safe to show in consumer/provider popups.
+  String reportAndFormat(
+    String source,
+    Object error, {
+    String fallback = 'Something went wrong. Please try again.',
+    StackTrace? stack,
+  }) {
+    recordError(source, error, stack);
+    return friendlyUserMessage(error, fallback: fallback);
+  }
+
   /// Records a sanitized error entry in the capped in-memory and local disk log.
   void recordError(String source, Object error, [StackTrace? stack]) {
     final sanitized = sanitizeErrorMessage(error);

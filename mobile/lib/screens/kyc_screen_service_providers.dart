@@ -9,6 +9,7 @@ import '../services/auth_service.dart';
 import '../services/insforge_repository.dart';
 import '../services/local_storage_helper.dart';
 import '../services/whatsapp_service.dart';
+import '../services/crash_shield_service.dart';
 import 'provider_dashboard_screen.dart';
 
 class KycScreenServiceProviders extends StatefulWidget {
@@ -74,11 +75,19 @@ class _KycScreenServiceProvidersState extends State<KycScreenServiceProviders>
           _aadhaarBytes = bytes;
         });
       }
-    } catch (e) {
+    } catch (e, st) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Failed to pick image: $e', style: GoogleFonts.poppins()),
+          content: Text(
+            CrashShieldService.instance.reportAndFormat(
+              'kyc_image_pick',
+              e,
+              stack: st,
+              fallback: 'Could not load selected image. Please check permissions and try again.',
+            ),
+            style: GoogleFonts.poppins(),
+          ),
           backgroundColor: Colors.red,
         ),
       );

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../services/auth_service.dart';
+import '../services/crash_shield_service.dart';
 import 'firebase_otp_screen.dart';
 
 class PhoneAuthScreen extends StatefulWidget {
@@ -54,12 +55,19 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
           ),
         ),
       );
-    } catch (e) {
+    } catch (e, st) {
       if (!mounted) return;
       setState(() => _isLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceAll('Exception: ', '')),
+          content: Text(
+            CrashShieldService.instance.reportAndFormat(
+              'phone_send_otp',
+              e,
+              stack: st,
+              fallback: 'Could not send verification code. Please try again.',
+            ),
+          ),
           backgroundColor: const Color(0xFFBA1A1A),
         ),
       );

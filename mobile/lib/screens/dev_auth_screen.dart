@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../services/auth_service.dart';
 import '../services/env_config.dart';
 import '../services/insforge_repository.dart';
+import '../services/crash_shield_service.dart';
 import '../globals.dart';
 import 'home_screen.dart';
 import 'provider_dashboard_screen.dart';
@@ -98,9 +99,20 @@ class _DevAuthScreenState extends State<DevAuthScreen> {
         }
       }
 
-    } catch (e) {
+    } catch (e, st) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Dev Auth Error: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            CrashShieldService.instance.reportAndFormat(
+              'dev_auth',
+              e,
+              stack: st,
+              fallback: 'Sign in failed. Please try again.',
+            ),
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }

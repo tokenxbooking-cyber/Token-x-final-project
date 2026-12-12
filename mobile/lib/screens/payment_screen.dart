@@ -6,6 +6,7 @@ import 'live_queue_tracking_screen.dart';
 import '../globals.dart';
 import '../services/insforge_repository.dart';
 import '../services/auth_service.dart';
+import '../services/crash_shield_service.dart';
 import '../services/upi_payment_helper.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -73,7 +74,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
       setState(() {
         _installedApps = [];
         _isLoadingApps = false;
-        _statusMessage = 'Could not detect installed UPI apps: $e';
+        _statusMessage = CrashShieldService.instance.reportAndFormat(
+          'upi_detect_apps',
+          e,
+          fallback: 'Could not check installed UPI apps right now. Please tap Re-check below.',
+        );
         _isError = true;
       });
     }
@@ -99,36 +104,30 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
       final status = response.status;
 
-      if (status == UpiTransactionStatus.success ||
-          status == UpiTransactionStatus.submitted) {
+      if (TokenXUpiService.isTransactionSuccessful(status)) {
         // Payment verified by UPI app intent response
         setState(() {
           _statusMessage = 'Payment verified! Generating your token...';
           _isError = false;
         });
         await _completeBookingAfterVerifiedPayment(response);
-      } else if (status == UpiTransactionStatus.failure) {
-        if (!mounted) return;
-        setState(() {
-          _isProcessing = false;
-          _statusMessage =
-              'Payment could not be completed (some UPI apps block unverified personal UPI intents under NPCI Risk Policy). Try Google Pay / PhonePe or switch to a verified Merchant UPI / Payment Gateway.';
-          _isError = true;
-        });
       } else {
         if (!mounted) return;
         setState(() {
           _isProcessing = false;
-          _statusMessage =
-              'Payment was cancelled or blocked by the UPI app. Please retry or select another UPI app.';
+          _statusMessage = TokenXUpiService.friendlyPaymentStatusMessage(status);
           _isError = true;
         });
       }
-    } catch (e) {
+    } catch (e, st) {
+      CrashShieldService.instance.recordError('upi_booking_payment', e, st);
       if (!mounted) return;
       setState(() {
         _isProcessing = false;
-        _statusMessage = 'Transaction error: $e';
+        _statusMessage = TokenXUpiService.friendlyPaymentError(
+          e,
+          fallback: 'Payment failed. Please try again.',
+        );
         _isError = true;
       });
     }
@@ -179,11 +178,13 @@ class _PaymentScreenState extends State<PaymentScreen> {
           ),
         ),
       );
-    } catch (e) {
+    } catch (e, st) {
+      CrashShieldService.instance.recordError('booking_after_payment', e, st);
       if (!mounted) return;
       setState(() {
         _isProcessing = false;
-        _statusMessage = 'Payment succeeded but token allocation failed: $e. Please contact support.';
+        _statusMessage =
+            'Payment received, but your token could not be confirmed right now. Please check Bookings or contact support.';
         _isError = true;
       });
     }

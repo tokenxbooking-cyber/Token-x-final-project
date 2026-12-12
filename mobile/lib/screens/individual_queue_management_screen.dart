@@ -3,13 +3,13 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'package:flutter_upi_india/flutter_upi_india.dart';
 
 import '../globals.dart';
 import '../services/insforge_repository.dart';
 import '../services/auth_service.dart';
 import '../services/local_storage_helper.dart';
 import '../services/notification_service.dart';
+import '../services/crash_shield_service.dart';
 import '../services/upi_payment_helper.dart';
 
 /// Provider-side Queue Management Screen.
@@ -341,17 +341,22 @@ class _IndividualQueueManagementScreenState
           amount: kProviderAnnualSubscriptionFee,
           transactionNote: 'TokenX Provider Annual Plan',
         );
-        if (response.status == UpiTransactionStatus.success ||
-            response.status == UpiTransactionStatus.submitted) {
+        if (TokenXUpiService.isTransactionSuccessful(response.status)) {
           finalizeActivation();
           _snack('● Provider Membership Active! Store & Queue are now OPEN & LIVE.');
         } else {
-          _snack('Membership payment ${response.status ?? 'cancelled'}. Please try again.');
+          _snack(TokenXUpiService.friendlyPaymentStatusMessage(
+            response.status,
+            label: 'Membership payment',
+          ));
         }
         return;
       }
     } catch (e) {
-      _snack('Could not launch UPI app: $e');
+      _snack(TokenXUpiService.friendlyPaymentError(
+        e,
+        fallback: 'Membership payment failed. Please try again.',
+      ));
       return;
     }
 
@@ -484,8 +489,13 @@ class _IndividualQueueManagementScreenState
       await _repo.callNext(_providerId!);
       await _fetchQueue();
       _snack('✅ Next patient called!');
-    } catch (e) {
-      _snack('Error: $e');
+    } catch (e, st) {
+      _snack(CrashShieldService.instance.reportAndFormat(
+        'queue_call_next',
+        e,
+        stack: st,
+        fallback: 'Could not call the next token. Please try again.',
+      ));
     } finally {
       if (mounted) setState(() => _isActing = false);
     }
@@ -498,8 +508,13 @@ class _IndividualQueueManagementScreenState
       await _repo.holdCurrent(_providerId!);
       await _fetchQueue();
       _snack('⏸ Token put on hold');
-    } catch (e) {
-      _snack('Error: $e');
+    } catch (e, st) {
+      _snack(CrashShieldService.instance.reportAndFormat(
+        'queue_hold_current',
+        e,
+        stack: st,
+        fallback: 'Could not place token on hold. Please try again.',
+      ));
     } finally {
       if (mounted) setState(() => _isActing = false);
     }
@@ -512,8 +527,13 @@ class _IndividualQueueManagementScreenState
       await _repo.skipNext(_providerId!);
       await _fetchQueue();
       _snack('⏭ Token skipped');
-    } catch (e) {
-      _snack('Error: $e');
+    } catch (e, st) {
+      _snack(CrashShieldService.instance.reportAndFormat(
+        'queue_skip_next',
+        e,
+        stack: st,
+        fallback: 'Could not skip token right now. Please try again.',
+      ));
     } finally {
       if (mounted) setState(() => _isActing = false);
     }
@@ -676,8 +696,13 @@ class _IndividualQueueManagementScreenState
       _snack(settledAmt != null
           ? '● Token completed & ₹${settledAmt.toInt()} payment settled!'
           : '● Token completed');
-    } catch (e) {
-      _snack('Error: $e');
+    } catch (e, st) {
+      _snack(CrashShieldService.instance.reportAndFormat(
+        'queue_complete_token',
+        e,
+        stack: st,
+        fallback: 'Could not complete this token right now. Please try again.',
+      ));
     } finally {
       if (mounted) setState(() => _isActing = false);
     }
