@@ -783,7 +783,7 @@ class _ProviderProfileSetupScreenState
                             Text(
                               isPromoApplied
                                   ? 'Promo FIRST20 applied · 1 Month Free'
-                                  : 'TokenX Provider Plan (₹49/year)',
+                                  : 'TokenX Provider Plan (₹99/year)',
                               style: GoogleFonts.poppins(
                                 fontSize: 12,
                                 color: isPromoApplied ? const Color(0xFF059669) : const Color(0xFF737685),
@@ -798,7 +798,7 @@ class _ProviderProfileSetupScreenState
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Text(
-                              '₹49',
+                              '₹99',
                               style: GoogleFonts.poppins(
                                 fontSize: 12,
                                 color: Colors.grey,
@@ -817,7 +817,7 @@ class _ProviderProfileSetupScreenState
                         )
                       else
                         Text(
-                          '₹49/yr',
+                          '₹99/yr',
                           style: GoogleFonts.poppins(fontSize: 17, fontWeight: FontWeight.bold, color: const Color(0xFF001F5C)),
                         ),
                     ],
@@ -831,7 +831,7 @@ class _ProviderProfileSetupScreenState
                       border: Border.all(color: const Color(0xFFFCA5A5)),
                     ),
                     child: Text(
-                      'Providers cannot post their listing or go live to customers until the ₹49/year membership fee is paid. You cannot open the store until membership is active.',
+                      'Providers cannot post their listing or go live to customers until the ₹99/year membership fee is paid. You cannot open the store until membership is active.',
                       style: GoogleFonts.poppins(fontSize: 12, color: const Color(0xFF991B1B)),
                     ),
                   ),
@@ -1003,7 +1003,7 @@ class _ProviderProfileSetupScreenState
                       },
                       icon: Icon(isPromoApplied ? Icons.card_giftcard : Icons.payment, color: Colors.white),
                       label: Text(
-                        isPromoApplied ? 'Claim 1 Month Free & Post Live' : 'Pay ₹49/yr & Post Listing Live',
+                        isPromoApplied ? 'Claim 1 Month Free & Post Live' : 'Pay ₹99/yr & Post Listing Live',
                         style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
                       ),
                       style: ElevatedButton.styleFrom(

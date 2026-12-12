@@ -109,7 +109,7 @@ String selectedLanguage = 'English (IN)';
 // directly to the provider via their QR/UPI on visit or work completion.
 // ─────────────────────────────────────────────────────────────────────────────
 const double kCustomerTokenFee = 20.0;
-const double kProviderAnnualSubscriptionFee = 49.0;
+const double kProviderAnnualSubscriptionFee = 99.0;
 const int kProviderSubscriptionDurationDays = 365;
 const double kProviderMonthlySubscriptionFee = kProviderAnnualSubscriptionFee;
 String get kTokenxUpiId =>

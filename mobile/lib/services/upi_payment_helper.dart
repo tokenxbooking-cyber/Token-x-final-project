@@ -6,7 +6,7 @@ import '../globals.dart';
 import 'crash_shield_service.dart';
 
 /// Shared helper for TokenX verified merchant UPI payments across
-/// customer booking tokens (Rs 20) and provider subscriptions (Rs 49/yr).
+/// customer booking tokens (Rs 20) and provider subscriptions (Rs 99/yr).
 class TokenXUpiService {
   const TokenXUpiService._();
 

@@ -3653,7 +3653,7 @@ class _ProviderDashboardScreenState
                                     shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(8)),
                                   ),
-                                  child: Text('Manage / Renew (₹49/yr)',
+                                  child: Text('Manage / Renew (₹99/yr)',
                                       style: GoogleFonts.poppins(
                                           fontSize: 11, fontWeight: FontWeight.bold)),
                                 ),
@@ -3679,7 +3679,7 @@ class _ProviderDashboardScreenState
                     ),
                   ] else ...[
                     _profileMenuItem(Icons.workspace_premium_outlined,
-                        'TokenX Provider Subscription (₹49/yr)',
+                        'TokenX Provider Subscription (₹99/yr)',
                         const Color(0xFF7C3AED), () {
                       _showSubscriptionDialog();
                     }),
@@ -4363,7 +4363,7 @@ class _ProviderDashboardScreenState
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Text(
-                                  '₹49',
+                                  '₹99',
                                   style: GoogleFonts.poppins(
                                     fontSize: 12,
                                     color: Colors.grey,
@@ -4382,7 +4382,7 @@ class _ProviderDashboardScreenState
                             )
                           else
                             Text(
-                              '₹49/yr',
+                              '₹99/yr',
                               style: GoogleFonts.poppins(
                                   fontSize: 18,
                                   fontWeight: FontWeight.bold,
@@ -4640,8 +4640,8 @@ class _ProviderDashboardScreenState
                             isPromoApplied
                                 ? 'Claim 1 Month Free Membership'
                                 : (_isMembershipActive
-                                    ? 'Renew / Extend Membership (₹49/yr)'
-                                    : 'Pay ₹49/yr via UPI App'),
+                                    ? 'Renew / Extend Membership (₹99/yr)'
+                                    : 'Pay ₹99/yr via UPI App'),
                             style: GoogleFonts.poppins(
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
@@ -4727,7 +4727,7 @@ class _ProviderDashboardScreenState
                                       fontSize: 18, fontWeight: FontWeight.bold),
                                 ),
                                 Text(
-                                  'TokenX Provider Plan (₹49/year)',
+                                  'TokenX Provider Plan (₹99/year)',
                                   style: GoogleFonts.poppins(
                                       fontSize: 12, color: const Color(0xFF737685)),
                                 ),
@@ -4739,7 +4739,7 @@ class _ProviderDashboardScreenState
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Text(
-                                  '₹49',
+                                  '₹99',
                                   style: GoogleFonts.poppins(
                                     fontSize: 12,
                                     color: Colors.grey,
@@ -4758,7 +4758,7 @@ class _ProviderDashboardScreenState
                             )
                           else
                             Text(
-                              '₹49/yr',
+                              '₹99/yr',
                               style: GoogleFonts.poppins(
                                   fontSize: 18,
                                   fontWeight: FontWeight.bold,
@@ -4775,7 +4775,7 @@ class _ProviderDashboardScreenState
                           border: Border.all(color: const Color(0xFFFCA5A5)),
                         ),
                         child: Text(
-                          'Providers cannot post their listing or go live to customers until the ₹49/year membership is paid. You cannot open your store until membership is active.',
+                          'Providers cannot post their listing or go live to customers until the ₹99/year membership is paid. You cannot open your store until membership is active.',
                           style: GoogleFonts.poppins(
                               fontSize: 12, color: const Color(0xFF991B1B), height: 1.4),
                         ),
@@ -4997,7 +4997,7 @@ class _ProviderDashboardScreenState
                           label: Text(
                             isPromoApplied
                                 ? 'Claim 1 Month Free & Open Store'
-                                : 'Pay ₹49/yr & Open Store',
+                                : 'Pay ₹99/yr & Open Store',
                             style: GoogleFonts.poppins(
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
@@ -5063,8 +5063,8 @@ class _ProviderDashboardScreenState
                   const SizedBox(height: 2),
                   Text(
                     isExpired
-                        ? 'Your ₹49/yr Pro Membership has expired. Renew now to reopen your store and resume receiving bookings.'
-                        : 'Pay ₹49/yr membership fee to open your store & go live to customers across Chhattisgarh.',
+                        ? 'Your ₹99/yr Pro Membership has expired. Renew now to reopen your store and resume receiving bookings.'
+                        : 'Pay ₹99/yr membership fee to open your store & go live to customers across Chhattisgarh.',
                     style: GoogleFonts.poppins(
                         fontSize: 11, color: const Color(0xFFB91C1C)),
                   ),
@@ -5082,7 +5082,7 @@ class _ProviderDashboardScreenState
                     borderRadius: BorderRadius.circular(8)),
                 elevation: 0,
               ),
-              child: Text(isExpired ? 'Renew ₹49' : 'Pay ₹49',
+              child: Text(isExpired ? 'Renew ₹99' : 'Pay ₹99',
                   style: GoogleFonts.poppins(
                       fontSize: 11, fontWeight: FontWeight.bold)),
             ),
@@ -5282,7 +5282,7 @@ class _ProviderDashboardScreenState
                       const SizedBox(width: 8),
                       Flexible(
                         child: Text(
-                          isPromo ? 'FREE (100% OFF)' : '₹49.00/yr',
+                          isPromo ? 'FREE (100% OFF)' : '₹99.00/yr',
                           textAlign: TextAlign.end,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.bold, color: const Color(0xFF059669)),
@@ -5735,7 +5735,7 @@ class _ProviderDashboardScreenState
                           borderRadius: BorderRadius.circular(12)),
                     ),
                     child: Text(
-                      'Manage / Renew Membership (₹49/yr)',
+                      'Manage / Renew Membership (₹99/yr)',
                       style: GoogleFonts.poppins(
                           color: Colors.white,
                           fontSize: 13,
