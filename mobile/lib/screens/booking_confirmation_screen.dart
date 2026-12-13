@@ -8,10 +8,12 @@ import 'payment_screen.dart';
 class BookingConfirmationScreen extends StatefulWidget {
   final double serviceFee;
   final String serviceName;
+  final List<Map<String, dynamic>> selectedServices;
   final String providerId;
   final String? providerName;
   final String? category;
   final String? bookingDate;
+  final DateTime? queueDate;
   final String? bookingTime;
   final bool isProviderOpen;
 
@@ -19,10 +21,12 @@ class BookingConfirmationScreen extends StatefulWidget {
     super.key,
     this.serviceFee = 500.0,
     this.serviceName = 'Comprehensive Consultation',
+    this.selectedServices = const [],
     this.providerId = '',
     this.providerName,
     this.category,
     this.bookingDate,
+    this.queueDate,
     this.bookingTime,
     this.isProviderOpen = true,
   });
@@ -149,13 +153,15 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                             if (widget.serviceName.isNotEmpty) ...[
                               const SizedBox(height: 6),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                 decoration: BoxDecoration(
                                   color: const Color(0xFFE3F2FD),
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
-                                  'Service: ${widget.serviceName}',
+                                  widget.selectedServices.length > 1
+                                      ? '${widget.selectedServices.length} Services (1 Single Token): ${widget.serviceName}'
+                                      : 'Service: ${widget.serviceName}',
                                   style: GoogleFonts.poppins(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
@@ -261,14 +267,35 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  _buildFeeRow('TokenX Token Fee (Pay Now)', '₹${_tokenFee.toStringAsFixed(2)}', isHighlight: true),
-                  const SizedBox(height: 8),
                   _buildFeeRow(
-                    widget.serviceName.isNotEmpty
-                        ? '${widget.serviceName} (Pay at visit)'
-                        : 'Provider Fee (Pay directly at visit)',
-                    _baseFee > 0 ? '₹${_baseFee.toStringAsFixed(0)}' : 'As per service',
+                    widget.selectedServices.length > 1
+                        ? 'Single Token Fee (${widget.selectedServices.length} Services • Pay Now)'
+                        : 'TokenX Token Fee (Pay Now)',
+                    '₹${_tokenFee.toStringAsFixed(2)}',
+                    isHighlight: true,
                   ),
+                  const SizedBox(height: 8),
+                  if (widget.selectedServices.length > 1) ...[
+                    for (final svc in widget.selectedServices) ...[
+                      _buildFeeRow(
+                        '${svc['name'] ?? 'Service'} (${svc['duration'] ?? 30} mins • At visit)',
+                        ((svc['fee'] as num?)?.toDouble() ?? 0.0) > 0
+                            ? '₹${(svc['fee'] as num).toStringAsFixed(0)}'
+                            : 'As per service',
+                      ),
+                      const SizedBox(height: 6),
+                    ],
+                    _buildFeeRow(
+                      'Combined Provider Fee (Pay at visit)',
+                      _baseFee > 0 ? '₹${_baseFee.toStringAsFixed(0)}' : 'As per service',
+                    ),
+                  ] else
+                    _buildFeeRow(
+                      widget.serviceName.isNotEmpty
+                          ? '${widget.serviceName} (Pay at visit)'
+                          : 'Provider Fee (Pay directly at visit)',
+                      _baseFee > 0 ? '₹${_baseFee.toStringAsFixed(0)}' : 'As per service',
+                    ),
                   const Divider(height: 24, color: Color(0xFFE4E2E1)),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -477,6 +504,8 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                               serviceName: widget.serviceName,
                               paymentMethod: _selectedPaymentMethod,
                               bookingAddress: _selectedVisitAddress,
+                              queueDate: widget.queueDate,
+                              bookingTime: widget.bookingTime,
                             ),
                           ),
                         );

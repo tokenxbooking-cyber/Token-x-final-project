@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../data/services_data.dart';
+import '../globals.dart';
 import '../models/provider_model.dart';
 import '../services/auth_service.dart';
 import '../services/insforge_repository.dart';
@@ -61,6 +62,77 @@ class ServiceSelectionScreen extends StatefulWidget {
     });
   }
 
+  /// Normalizes the customer's checked services into `{name, fee, duration}` maps
+  /// so multiple services can share a single token and time slot.
+  static List<Map<String, dynamic>> extractSelectedServices(
+    List<dynamic>? rawServices,
+    Set<int> selectedIndices,
+  ) {
+    if (rawServices == null || rawServices.isEmpty) return const [];
+    final indices = selectedIndices
+        .where((idx) => idx >= 0 && idx < rawServices.length)
+        .toList()
+      ..sort();
+
+    final result = <Map<String, dynamic>>[];
+    for (final idx in indices) {
+      final raw = rawServices[idx];
+      final s = raw is Map<String, dynamic>
+          ? raw
+          : (raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{});
+      final name = s['name']?.toString().trim().isNotEmpty == true
+          ? s['name'].toString().trim()
+          : 'Service ${idx + 1}';
+      final rawFee = s['fee'] ?? s['price'] ?? 0;
+      final fee = rawFee is num
+          ? rawFee.toDouble()
+          : (double.tryParse(rawFee.toString()) ?? 0.0);
+      final duration = int.tryParse(s['duration']?.toString() ?? '') ?? 30;
+      result.add({
+        'name': name,
+        'fee': fee,
+        'duration': duration,
+      });
+    }
+    return result;
+  }
+
+  /// Total combined provider service fee paid at the venue for all selected services.
+  static double sumSelectedServicesFee(List<Map<String, dynamic>> services) {
+    var total = 0.0;
+    for (final s in services) {
+      final fee = s['fee'];
+      if (fee is num) {
+        total += fee.toDouble();
+      } else if (fee != null) {
+        total += double.tryParse(fee.toString()) ?? 0.0;
+      }
+    }
+    return total;
+  }
+
+  /// Total combined duration (minutes) across all selected services.
+  static int sumSelectedServicesDuration(List<Map<String, dynamic>> services) {
+    var total = 0;
+    for (final s in services) {
+      final d = s['duration'];
+      total += d is num ? d.toInt() : (int.tryParse(d?.toString() ?? '') ?? 30);
+    }
+    return total;
+  }
+
+  /// Joins selected service names cleanly for single-token booking storage & UI.
+  static String formatCombinedServiceNames(
+    List<Map<String, dynamic>> services, {
+    required String fallback,
+  }) {
+    if (services.isEmpty) return fallback;
+    return services
+        .map((s) => s['name']?.toString().trim() ?? '')
+        .where((n) => n.isNotEmpty)
+        .join(', ');
+  }
+
   @override
   State<ServiceSelectionScreen> createState() => _ServiceSelectionScreenState();
 }
@@ -69,7 +141,7 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
   int _selectedIndex = 1; // Search flow
   int _selectedDateIndex = 0;
   int _selectedTimeIndex = 0;
-  int _selectedServiceIndex = 0;
+  final Set<int> _selectedServiceIndices = <int>{};
   
   // Food & Restaurant specific state:
   String _orderType = 'Take away'; // 'Take away' or 'Dining'
@@ -91,6 +163,7 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
 
     if (_provider != null) {
       _times = _generateTimeSlots(_provider!.workingHours);
+      _ensureDefaultServiceSelected();
     }
     // Always fetch latest provider info and reviews from DB
     _loadProviderFromDb();
@@ -233,6 +306,7 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
           setState(() {
             _provider = ProviderModel.fromJson(data);
             _times = _generateTimeSlots(_provider!.workingHours);
+            _ensureDefaultServiceSelected();
           });
         }
       } catch (_) {}
@@ -256,17 +330,36 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
     return _activeService.startingPrice;
   }
 
+  void _ensureDefaultServiceSelected() {
+    final services = _provider?.services;
+    if (services == null || services.isEmpty) return;
+    _selectedServiceIndices.removeWhere((i) => i < 0 || i >= services.length);
+    if (_selectedServiceIndices.isNotEmpty) return;
+    for (var i = 0; i < services.length; i++) {
+      final s = services[i];
+      if (s is! Map || s['is_available'] != false) {
+        _selectedServiceIndices.add(i);
+        return;
+      }
+    }
+    _selectedServiceIndices.add(0);
+  }
+
+  List<Map<String, dynamic>> get _selectedServiceItems {
+    _ensureDefaultServiceSelected();
+    return ServiceSelectionScreen.extractSelectedServices(
+      _provider?.services,
+      _selectedServiceIndices,
+    );
+  }
+
   double get _serviceFee {
     if (_activeService.isFoodService) {
       return _calculatedTotal;
     }
-    final services = _provider?.services;
-    if (services != null && services.isNotEmpty && _selectedServiceIndex < services.length) {
-      final s = services[_selectedServiceIndex];
-      if (s is Map) {
-        final fee = s['fee'] ?? s['price'];
-        if (fee != null) return (fee as num).toDouble();
-      }
+    final items = _selectedServiceItems;
+    if (items.isNotEmpty) {
+      return ServiceSelectionScreen.sumSelectedServicesFee(items);
     }
     if (_provider?.hourlyRate != null) {
       return _provider!.hourlyRate!;
@@ -275,14 +368,10 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
   }
 
   String get _selectedServiceName {
-    final services = _provider?.services;
-    if (services != null && services.isNotEmpty && _selectedServiceIndex < services.length) {
-      final s = services[_selectedServiceIndex];
-      if (s is Map && s['name'] != null && s['name'].toString().trim().isNotEmpty) {
-        return s['name'].toString().trim();
-      }
-    }
-    return '${_getCategoryName()} Service';
+    return ServiceSelectionScreen.formatCombinedServiceNames(
+      _selectedServiceItems,
+      fallback: '${_getCategoryName()} Service',
+    );
   }
 
   String _getProviderName() {
@@ -848,7 +937,7 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
                           Expanded(
                             child: Text(
                               _provider?.services != null && _provider!.services!.isNotEmpty
-                                  ? 'Select Service'
+                                  ? 'Select Services'
                                   : 'Service to Book',
                               style: GoogleFonts.poppins(
                                 fontSize: 18,
@@ -867,7 +956,9 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Text(
-                                '${_provider!.services!.length} Services Available',
+                                _provider!.services!.length > 1
+                                    ? 'Multi-Select · 1 Token (₹${kCustomerTokenFee.toInt()})'
+                                    : '${_provider!.services!.length} Service Available',
                                 style: GoogleFonts.poppins(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
@@ -890,7 +981,7 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
                             final Map<String, dynamic> s = raw is Map<String, dynamic>
                                 ? raw
                                 : (raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{});
-                            final isSelected = _selectedServiceIndex == idx;
+                            final isSelected = _selectedServiceIndices.contains(idx);
                             final sName = s['name']?.toString() ?? 'Service ${idx + 1}';
                             final sFee = (s['fee'] ?? s['price'] ?? 0) is num
                                 ? ((s['fee'] ?? s['price']) as num).toDouble()
@@ -902,8 +993,22 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
                             return GestureDetector(
                               onTap: isAvail
                                   ? () {
+                                      if (isSelected && _selectedServiceIndices.length <= 1) {
+                                        ScaffoldMessenger.of(context)
+                                          ..hideCurrentSnackBar()
+                                          ..showSnackBar(
+                                            const SnackBar(
+                                              content: Text('Keep at least one service selected for your token.'),
+                                            ),
+                                          );
+                                        return;
+                                      }
                                       setState(() {
-                                        _selectedServiceIndex = idx;
+                                        if (isSelected) {
+                                          _selectedServiceIndices.remove(idx);
+                                        } else {
+                                          _selectedServiceIndices.add(idx);
+                                        }
                                       });
                                     }
                                   : null,
@@ -938,7 +1043,7 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
                                         width: 22,
                                         height: 22,
                                         decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
+                                          borderRadius: BorderRadius.circular(6),
                                           color: isSelected ? const Color(0xFF0052CC) : Colors.transparent,
                                           border: Border.all(
                                             color: isSelected ? const Color(0xFF0052CC) : const Color(0xFF737685),
@@ -1031,6 +1136,47 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
                             );
                           },
                         ),
+                        if (_selectedServiceItems.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFECFDF5),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFFA7F3D0)),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.confirmation_number_outlined,
+                                    size: 18, color: Color(0xFF059669)),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${_selectedServiceItems.length} ${_selectedServiceItems.length == 1 ? 'service' : 'services'} • Single Token (₹${kCustomerTokenFee.toInt()} only)',
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: const Color(0xFF065F46),
+                                        ),
+                                      ),
+                                      Text(
+                                        'Est. ${ServiceSelectionScreen.sumSelectedServicesDuration(_selectedServiceItems)} mins total · At visit: ₹${_serviceFee.toStringAsFixed(0)}',
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 11,
+                                          color: const Color(0xFF047857),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ] else ...[
                         // Fallback single card when provider has not added custom services yet
                         Container(
@@ -1699,6 +1845,8 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
                     final selectedTime = _times.isNotEmpty && _selectedTimeIndex < _times.length
                         ? _times[_selectedTimeIndex]['time'] as String
                         : '10:00 AM';
+                    final selectedQueueDate =
+                        DateTime.now().add(Duration(days: _selectedDateIndex));
 
                     Navigator.push(
                       context,
@@ -1706,10 +1854,12 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
                         builder: (context) => BookingConfirmationScreen(
                           serviceFee: _serviceFee,
                           serviceName: _selectedServiceName,
+                          selectedServices: _selectedServiceItems,
                           providerId: _provider?.id ?? _activeService.id,
                           providerName: _getProviderName(),
                           category: _getCategoryName(),
                           bookingDate: selectedDate,
+                          queueDate: selectedQueueDate,
                           bookingTime: selectedTime,
                           isProviderOpen: _provider?.isOpen ?? false,
                         ),
@@ -1732,9 +1882,11 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
                         child: Text(
                           _activeService.isFoodService
                               ? 'Confirm $_orderType Token (₹${_calculatedTotal.toStringAsFixed(0)})'
-                              : ((_provider?.isOpen ?? false)
-                                  ? 'Confirm Time Slot'
-                                  : 'Schedule Advance Slot'),
+                              : (_selectedServiceItems.length > 1
+                                  ? 'Book ${_selectedServiceItems.length} Services (1 Token)'
+                                  : ((_provider?.isOpen ?? false)
+                                      ? 'Confirm Time Slot'
+                                      : 'Schedule Advance Slot')),
                           style: GoogleFonts.poppins(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,

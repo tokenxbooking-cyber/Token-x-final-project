@@ -29,6 +29,8 @@ class PaymentScreen extends StatefulWidget {
   final String serviceName;
   final String paymentMethod;
   final String? bookingAddress;
+  final DateTime? queueDate;
+  final String? bookingTime;
 
   const PaymentScreen({
     super.key,
@@ -39,6 +41,8 @@ class PaymentScreen extends StatefulWidget {
     this.serviceName = 'Consultation',
     this.paymentMethod = 'upi',
     this.bookingAddress,
+    this.queueDate,
+    this.bookingTime,
   });
 
   @override
@@ -192,18 +196,23 @@ class _PaymentScreenState extends State<PaymentScreen> {
       final txnIdNote = (paymentReference != null && paymentReference.isNotEmpty)
           ? ' | $paymentLabel Txn: $paymentReference'
           : '';
+      final slotNote = (widget.bookingTime != null && widget.bookingTime!.trim().isNotEmpty)
+          ? ' | Slot: ${widget.bookingTime!.trim()}'
+          : '';
+      final extraNote = '$slotNote$txnIdNote';
 
       final booking = await repo.createBooking(
         providerId: widget.providerId.isNotEmpty ? widget.providerId : kDevProviderId,
         customerId: customerId,
         service: widget.serviceName,
         amountPaid: widget.payableAmount,
+        queueDate: widget.queueDate,
         bookingAddress: (widget.bookingAddress != null &&
                 widget.bookingAddress!.trim().isNotEmpty)
-            ? '${widget.bookingAddress!.trim()}$txnIdNote'
+            ? '${widget.bookingAddress!.trim()}$extraNote'
             : (activeBookingAddress.trim().isNotEmpty
-                ? '${activeBookingAddress.trim()}$txnIdNote'
-                : (txnIdNote.isNotEmpty ? txnIdNote.substring(3) : null)),
+                ? '${activeBookingAddress.trim()}$extraNote'
+                : (extraNote.isNotEmpty ? extraNote.substring(3) : null)),
       );
 
       final bookingId = booking['id'] as String? ?? '';
