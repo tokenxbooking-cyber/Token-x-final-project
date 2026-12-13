@@ -449,3 +449,40 @@ class MapAutoReloadTracker {
   }
 }
 
+/// Builds a Google Maps turn-by-turn directions URI from the user's current
+/// location ([originLat], [originLng]) to a provider ([destLat], [destLng]) or
+/// fallback [destAddress].
+///
+/// When [originLat] or [originLng] is omitted, Google Maps automatically uses
+/// the device's current location. Returns `null` if neither destination
+/// coordinates nor a non-empty address is available.
+Uri? buildGoogleMapsDirectionsUri({
+  double? originLat,
+  double? originLng,
+  double? destLat,
+  double? destLng,
+  String? destAddress,
+}) {
+  String? destination;
+  if (destLat != null && destLng != null) {
+    destination =
+        '${destLat.toStringAsFixed(6)},${destLng.toStringAsFixed(6)}';
+  } else if (destAddress != null && destAddress.trim().isNotEmpty) {
+    destination = destAddress.trim();
+  }
+  if (destination == null) return null;
+
+  final queryParameters = <String, String>{
+    'api': '1',
+    'destination': destination,
+    'travelmode': 'driving',
+  };
+  if (originLat != null && originLng != null) {
+    queryParameters['origin'] =
+        '${originLat.toStringAsFixed(6)},${originLng.toStringAsFixed(6)}';
+  }
+
+  return Uri.https('www.google.com', '/maps/dir/', queryParameters);
+}
+
+

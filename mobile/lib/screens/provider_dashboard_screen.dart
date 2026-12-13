@@ -29,6 +29,8 @@ import '../services/permissions_service.dart';
 import '../services/app_update_service.dart';
 import '../services/crash_shield_service.dart';
 import '../services/upi_payment_helper.dart';
+import '../services/working_hours_helper.dart';
+import '../widgets/working_shift_editor.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Mock data for the dashboard (used in dev bypass mode)
@@ -5788,8 +5790,10 @@ class _ProviderDashboardScreenState
   void _showWorkingHoursAndDaysOffDialog(ProviderModel provider) {
     final whMap = provider.workingHours ?? <String, dynamic>{};
 
-    String startTime = whMap['start']?.toString() ?? '09:00 AM';
-    String endTime = whMap['end']?.toString() ?? '06:00 PM';
+    var shifts = List<WorkingShift>.from(
+      WorkingHoursHelper.extractShifts(whMap),
+    );
+    String? validationError;
 
     final rawDaysOff = whMap['days_off'];
     final Set<String> daysOff = <String>{};
@@ -5860,7 +5864,7 @@ class _ProviderDashboardScreenState
                                     ),
                                   ),
                                   Text(
-                                    'Configure your timings and weekly schedule',
+                                    'Set single or split-shift daily sessions',
                                     style: GoogleFonts.poppins(fontSize: 12, color: const Color(0xFF6B7280)),
                                   ),
                                 ],
@@ -5873,109 +5877,17 @@ class _ProviderDashboardScreenState
                           ),
                         ],
                       ),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 16),
 
-                      // Time Selector Card
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF9FAFB),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFFE5E7EB)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Daily Operating Timings',
-                              style: GoogleFonts.poppins(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF374151),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: GestureDetector(
-                                    onTap: () async {
-                                      final picked = await showTimePicker(
-                                        context: context,
-                                        initialTime: const TimeOfDay(hour: 9, minute: 0),
-                                      );
-                                      if (picked != null) {
-                                        setModalState(() {
-                                          startTime = picked.format(context);
-                                        });
-                                      }
-                                    },
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(color: const Color(0xFFD1D5DB)),
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text('Start Time', style: GoogleFonts.poppins(fontSize: 11, color: const Color(0xFF6B7280))),
-                                          const SizedBox(height: 4),
-                                          Row(
-                                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                            children: [
-                                              Text(startTime, style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.bold, color: const Color(0xFF0052CC))),
-                                              const Icon(Icons.access_time, size: 16, color: Color(0xFF0052CC)),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: GestureDetector(
-                                    onTap: () async {
-                                      final picked = await showTimePicker(
-                                        context: context,
-                                        initialTime: const TimeOfDay(hour: 18, minute: 0),
-                                      );
-                                      if (picked != null) {
-                                        setModalState(() {
-                                          endTime = picked.format(context);
-                                        });
-                                      }
-                                    },
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(color: const Color(0xFFD1D5DB)),
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text('End Time', style: GoogleFonts.poppins(fontSize: 11, color: const Color(0xFF6B7280))),
-                                          const SizedBox(height: 4),
-                                          Row(
-                                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                            children: [
-                                              Text(endTime, style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.bold, color: const Color(0xFF0052CC))),
-                                              const Icon(Icons.access_time, size: 16, color: Color(0xFF0052CC)),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+                      WorkingShiftScheduleEditor(
+                        shifts: shifts,
+                        errorText: validationError,
+                        onChanged: (updatedShifts) {
+                          setModalState(() {
+                            validationError = null;
+                            shifts = updatedShifts;
+                          });
+                        },
                       ),
 
                       const SizedBox(height: 20),
@@ -6109,12 +6021,18 @@ class _ProviderDashboardScreenState
                         height: 48,
                         child: ElevatedButton(
                           onPressed: () async {
-                            final updatedWorkingHours = {
-                              'start': startTime,
-                              'end': endTime,
-                              'days_off': daysOff.toList(),
-                              'working_days': allDays.where((d) => !daysOff.contains(d)).toList(),
-                            };
+                            final err = WorkingHoursHelper.validateShifts(shifts);
+                            if (err != null) {
+                              setModalState(() => validationError = err);
+                              return;
+                            }
+                            final updatedWorkingHours =
+                                WorkingHoursHelper.buildWorkingHoursPayload(
+                              shifts: shifts,
+                              daysOff: daysOff.toList(),
+                              workingDays:
+                                  allDays.where((d) => !daysOff.contains(d)).toList(),
+                            );
 
                             try {
                               await ProviderRepository().updateProvider(provider.id, {

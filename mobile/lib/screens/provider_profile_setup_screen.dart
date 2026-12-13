@@ -19,8 +19,10 @@ import '../services/local_storage_helper.dart';
 import '../services/location_service.dart';
 import '../services/crash_shield_service.dart';
 import '../services/upi_payment_helper.dart';
+import '../services/working_hours_helper.dart';
 import '../widgets/location_guard_dialog.dart';
 import '../widgets/add_service_sheet.dart';
+import '../widgets/working_shift_editor.dart';
 import '../data/individual_provider_data.dart';
 import '../data/services_data.dart';
 
@@ -135,10 +137,10 @@ class _ProviderProfileSetupScreenState
   double? _selectedLat;
   double? _selectedLng;
   bool _isDetectingLocation = false;
-  String _startTime = '09:00';
-  String _endTime = '06:00';
-  String _startAmPm = 'AM';
-  String _endAmPm = 'PM';
+  List<WorkingShift> _workingShifts = List<WorkingShift>.from(
+    WorkingHoursHelper.defaultSingleShift(),
+  );
+  String? _shiftValidationError;
 
   Future<void> _ensureCoordinates() async {
     if (_selectedLat != null && _selectedLng != null) return;
@@ -566,6 +568,13 @@ class _ProviderProfileSetupScreenState
   }
 
   Future<void> _save() async {
+    final shiftErr = WorkingHoursHelper.validateShifts(_workingShifts);
+    if (shiftErr != null) {
+      setState(() => _shiftValidationError = shiftErr);
+      _err(shiftErr);
+      return;
+    }
+
     setState(() => _isSaving = true);
     try {
       if (!kDevelopmentAuthBypass) {
@@ -626,10 +635,9 @@ class _ProviderProfileSetupScreenState
             'longitude': _selectedLng,
             'phone': fullPhone,
             if (_bioCtrl.text.trim().isNotEmpty) 'bio': _bioCtrl.text.trim(),
-            'working_hours': {
-              'start': '$_startTime $_startAmPm',
-              'end': '$_endTime $_endAmPm',
-            },
+            'working_hours': WorkingHoursHelper.buildWorkingHoursPayload(
+              shifts: _workingShifts,
+            ),
             if (_logoUrlCtrl.text.trim().isNotEmpty) 'logo_url': _logoUrlCtrl.text.trim(),
           });
         } else {
@@ -646,10 +654,9 @@ class _ProviderProfileSetupScreenState
             longitude: _selectedLng,
             phone: fullPhone,
             bio: _bioCtrl.text.trim().isNotEmpty ? _bioCtrl.text.trim() : null,
-            workingHours: {
-              'start': '$_startTime $_startAmPm',
-              'end': '$_endTime $_endAmPm',
-            },
+            workingHours: WorkingHoursHelper.buildWorkingHoursPayload(
+              shifts: _workingShifts,
+            ),
             logoUrl: _logoUrlCtrl.text.trim(),
           );
         }
@@ -1969,84 +1976,20 @@ class _ProviderProfileSetupScreenState
 
         _card([
           _title('Working Hours'),
-          _subtitle('Let customers know when you are available.'),
+          _subtitle(
+            'Set single or split-shift sessions (e.g. 9 AM–12 PM & 3 PM–9 PM).',
+          ),
           const SizedBox(height: 14),
-
-          Row(children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _lbl('Opens At', req: false),
-                  Row(children: [
-                    Expanded(
-                      flex: 3,
-                      child: TextField(
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [TimeTextInputFormatter()],
-                        onChanged: (v) => _startTime = v,
-                        decoration: _dec(hint: '09:00'),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      flex: 2,
-                      child: DropdownButtonFormField<String>(
-                        value: _startAmPm,
-                        isExpanded: true,
-                        decoration: _dec(hint: '').copyWith(
-                            contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 4, vertical: 14)),
-                        items: const [
-                          DropdownMenuItem(value: 'AM', child: Text('AM')),
-                          DropdownMenuItem(value: 'PM', child: Text('PM')),
-                        ],
-                        onChanged: (v) =>
-                            setState(() => _startAmPm = v ?? 'AM'),
-                      ),
-                    ),
-                  ]),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _lbl('Closes At', req: false),
-                  Row(children: [
-                    Expanded(
-                      flex: 3,
-                      child: TextField(
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [TimeTextInputFormatter()],
-                        onChanged: (v) => _endTime = v,
-                        decoration: _dec(hint: '06:00'),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      flex: 2,
-                      child: DropdownButtonFormField<String>(
-                        value: _endAmPm,
-                        isExpanded: true,
-                        decoration: _dec(hint: '').copyWith(
-                            contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 4, vertical: 14)),
-                        items: const [
-                          DropdownMenuItem(value: 'AM', child: Text('AM')),
-                          DropdownMenuItem(value: 'PM', child: Text('PM')),
-                        ],
-                        onChanged: (v) =>
-                            setState(() => _endAmPm = v ?? 'PM'),
-                      ),
-                    ),
-                  ]),
-                ],
-              ),
-            ),
-          ]),
+          WorkingShiftScheduleEditor(
+            shifts: _workingShifts,
+            errorText: _shiftValidationError,
+            onChanged: (updatedShifts) {
+              setState(() {
+                _shiftValidationError = null;
+                _workingShifts = updatedShifts;
+              });
+            },
+          ),
         ]),
 
         const SizedBox(height: 14),
@@ -2338,19 +2281,5 @@ class _Cat {
   final IconData icon;
   final Color color;
   const _Cat(this.name, this.icon, this.color);
-}
-
-class TimeTextInputFormatter extends TextInputFormatter {
-  @override
-  TextEditingValue formatEditUpdate(
-      TextEditingValue oldValue, TextEditingValue newValue) {
-    if (oldValue.text.length > newValue.text.length) return newValue;
-    String d = newValue.text.replaceAll(RegExp(r'[^\d]'), '');
-    if (d.length > 4) d = d.substring(0, 4);
-    String f = d;
-    if (d.length >= 2) f = '${d.substring(0, 2)}:${d.substring(2)}';
-    return TextEditingValue(
-        text: f, selection: TextSelection.collapsed(offset: f.length));
-  }
 }
 

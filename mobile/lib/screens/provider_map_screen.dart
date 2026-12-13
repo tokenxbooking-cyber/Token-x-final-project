@@ -5,13 +5,11 @@
 // Supports search, filters, clustering, and provider bottom sheet.
 
 import 'dart:async';
-import 'dart:convert';
-import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../globals.dart';
 import '../models/provider_model.dart';
@@ -120,13 +118,6 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
     },
   ];
 
-  // ── Active Navigation Route ──────────────────────────────────────────────
-  Line? _activeRouteLine;
-  List<LatLng> _currentRoutePoints = [];
-  String? _routeDistanceText;
-  String? _routeDurationText;
-  String? _routedProviderName;
-
   // ── User location source/layer IDs ───────────────────────────────────────
   static const _userSourceId = 'tokenx-user-location';
   static const _userPulseLayerId = 'tokenx-user-pulse';
@@ -178,7 +169,6 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
     _userLocationHalo = null;
     _userLocationDot = null;
     _userLocationSymbol = null;
-    _activeRouteLine = null;
     _providerHaloCircles = [];
     _providerMarkerCircles = [];
     _providerNameSymbols = [];
@@ -598,9 +588,6 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
     if (_providersLoaded) {
       await _syncProviderMarkers();
     }
-    if (_currentRoutePoints.isNotEmpty) {
-      await _drawRouteLine();
-    }
     _startPostStyleRenderWatchdog();
   }
 
@@ -791,165 +778,75 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
   }
 
   Future<void> _showDirections(ProviderModel provider) async {
-    if (provider.latitude == null || provider.longitude == null) return;
+    LatLng? origin = _userLocation;
+    if (origin == null && mounted) {
+      final state = await LocationGuard.ensureLocationReady(
+        context,
+        reason:
+            'Turn on your device GPS location to get directions from your location to ${provider.businessName}.',
+      );
+      if (state == LocationPermissionState.granted) {
+        final loc = await _locationSvc.getCurrentLocation();
+        if (mounted && loc != null) {
+          setState(() => _userLocation = loc);
+          origin = loc;
+        }
+      }
+    }
 
-    if (_userLocation == null) {
-      _mapController?.animateCamera(CameraUpdate.newLatLngZoom(
-          LatLng(provider.latitude!, provider.longitude!), 16));
+    final fallbackAddress = [
+      provider.businessName,
+      provider.address,
+      provider.city,
+    ].where((part) => part.trim().isNotEmpty).join(', ');
+
+    final directionsUri = buildGoogleMapsDirectionsUri(
+      originLat: origin?.latitude,
+      originLng: origin?.longitude,
+      destLat: provider.latitude,
+      destLng: provider.longitude,
+      destAddress: fallbackAddress,
+    );
+
+    if (directionsUri == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Location details are unavailable for this provider.'),
+          ),
+        );
+      }
       return;
     }
 
     try {
-      final fromLng = _userLocation!.longitude;
-      final fromLat = _userLocation!.latitude;
-      final toLng = provider.longitude!;
-      final toLat = provider.latitude!;
-
-      List<LatLng> points = [];
-      String distanceStr = '';
-      String durationStr = '';
-
-      // 1. Try Mapbox Directions API
-      if (kMapboxAccessToken.isNotEmpty) {
-        try {
-          final uri = Uri.parse(
-            'https://api.mapbox.com/directions/v5/mapbox/driving/$fromLng,$fromLat;$toLng,$toLat'
-            '?geometries=geojson&overview=full&access_token=$kMapboxAccessToken',
-          );
-          final resp = await http.get(uri).timeout(const Duration(seconds: 5));
-          if (resp.statusCode == 200) {
-            final json = jsonDecode(resp.body) as Map<String, dynamic>;
-            final routes = (json['routes'] as List<dynamic>?) ?? [];
-            if (routes.isNotEmpty) {
-              final r = routes.first as Map<String, dynamic>;
-              final distM = (r['distance'] as num?)?.toDouble() ?? 0.0;
-              final durS = (r['duration'] as num?)?.toDouble() ?? 0.0;
-              distanceStr = '${(distM / 1000).toStringAsFixed(1)} km';
-              final mins = (durS / 60).round();
-              durationStr = '$mins min${mins == 1 ? '' : 's'}';
-
-              final geom = r['geometry'] as Map<String, dynamic>? ?? {};
-              final coords = (geom['coordinates'] as List<dynamic>?) ?? [];
-              for (final c in coords) {
-                if (c is List && c.length >= 2) {
-                  points.add(LatLng(
-                    double.parse(c[1].toString()),
-                    double.parse(c[0].toString()),
-                  ));
-                }
-              }
-            }
-          }
-        } catch (_) {}
+      var launched = await launchUrl(
+        directionsUri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched) {
+        launched = await launchUrl(
+          directionsUri,
+          mode: LaunchMode.platformDefault,
+        );
       }
-
-      // 2. Fallback: OpenStreetMap OSRM Routing
-      if (points.isEmpty) {
-        try {
-          final uri = Uri.parse(
-            '$kRoutingBaseUrl/route/v1/driving/$fromLng,$fromLat;$toLng,$toLat'
-            '?overview=full&geometries=geojson',
-          );
-          final resp = await http.get(uri).timeout(const Duration(seconds: 5));
-          if (resp.statusCode == 200) {
-            final json = jsonDecode(resp.body) as Map<String, dynamic>;
-            final routes = (json['routes'] as List<dynamic>?) ?? [];
-            if (routes.isNotEmpty) {
-              final r = routes.first as Map<String, dynamic>;
-              final distM = (r['distance'] as num?)?.toDouble() ?? 0.0;
-              final durS = (r['duration'] as num?)?.toDouble() ?? 0.0;
-              distanceStr = '${(distM / 1000).toStringAsFixed(1)} km';
-              final mins = (durS / 60).round();
-              durationStr = '$mins min${mins == 1 ? '' : 's'}';
-
-              final geom = r['geometry'] as Map<String, dynamic>? ?? {};
-              final coords = (geom['coordinates'] as List<dynamic>?) ?? [];
-              for (final c in coords) {
-                if (c is List && c.length >= 2) {
-                  points.add(LatLng(
-                    double.parse(c[1].toString()),
-                    double.parse(c[0].toString()),
-                  ));
-                }
-              }
-            }
-          }
-        } catch (_) {}
-      }
-
-      // 3. Fallback direct line if offline
-      if (points.isEmpty) {
-        points = [_userLocation!, LatLng(toLat, toLng)];
-        final d = Geolocator.distanceBetween(fromLat, fromLng, toLat, toLng);
-        distanceStr = '${(d / 1000).toStringAsFixed(1)} km';
-        durationStr = '${((d / 1000) / 25 * 60).round()} mins';
-      }
-
-      setState(() {
-        _currentRoutePoints = points;
-        _routeDistanceText = distanceStr;
-        _routeDurationText = durationStr;
-        _routedProviderName = provider.businessName;
-      });
-
-      await _drawRouteLine();
-
-      final minLat = fromLat < toLat ? fromLat : toLat;
-      final maxLat = fromLat > toLat ? fromLat : toLat;
-      final minLng = fromLng < toLng ? fromLng : toLng;
-      final maxLng = fromLng > toLng ? fromLng : toLng;
-
-      _mapController?.animateCamera(
-        CameraUpdate.newLatLngBounds(
-          LatLngBounds(
-            southwest: LatLng(minLat, minLng),
-            northeast: LatLng(maxLat, maxLng),
+      if (!launched && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Unable to open Google Maps on this device.'),
           ),
-          left: 50,
-          right: 50,
-          top: 140,
-          bottom: 160,
-        ),
-      );
-    } catch (e) {
-      debugPrint('Directions error: $e');
-      _mapController?.animateCamera(CameraUpdate.newLatLngZoom(
-          LatLng(provider.latitude!, provider.longitude!), 16));
-    }
-  }
-
-  Future<void> _drawRouteLine() async {
-    if (_mapController == null || _currentRoutePoints.isEmpty) return;
-    try {
-      if (_activeRouteLine != null) {
-        await _mapController!.removeLine(_activeRouteLine!);
-        _activeRouteLine = null;
+        );
       }
-      _activeRouteLine = await _mapController!.addLine(
-        LineOptions(
-          geometry: _currentRoutePoints,
-          lineColor: '#0052CC',
-          lineWidth: 5.5,
-          lineOpacity: 0.9,
-          lineJoin: 'round',
-        ),
-      );
     } catch (e) {
-      debugPrint('Draw route error: $e');
+      debugPrint('Google Maps redirect error: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Unable to open Google Maps on this device.'),
+          ),
+        );
+      }
     }
-  }
-
-  void _clearRoute() {
-    if (_activeRouteLine != null) {
-      _mapController?.removeLine(_activeRouteLine!);
-      _activeRouteLine = null;
-    }
-    setState(() {
-      _currentRoutePoints = [];
-      _routeDistanceText = null;
-      _routeDurationText = null;
-      _routedProviderName = null;
-    });
   }
 
   void _showMapStyleSheet() {
@@ -1865,7 +1762,7 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
 
           // ── Map Controls: Reload, Layer Switcher & Recenter ───────────────
           Positioned(
-            bottom: _routeDistanceText != null ? 95 : 24,
+            bottom: 24,
             right: 16,
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1907,73 +1804,6 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
             ),
           ),
 
-          // ── Active Navigation Route Banner ────────────────────────────────
-          if (_routeDistanceText != null)
-            Positioned(
-              bottom: 18,
-              left: 16,
-              right: 16,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF001F5C),
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.25),
-                      blurRadius: 14,
-                      offset: const Offset(0, 4),
-                    ),
-
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.15),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.directions_car_rounded,
-                          color: Colors.white, size: 20),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            _routedProviderName ?? 'Direct Route',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.poppins(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white,
-                            ),
-                          ),
-                          Text(
-                            '$_routeDurationText • $_routeDistanceText (Mapbox Fast Route)',
-                            style: GoogleFonts.poppins(
-                              fontSize: 11,
-                              color: Colors.white.withValues(alpha: 0.85),
-                            ),
-                          ),
-      
-                  ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close, color: Colors.white, size: 20),
-                      onPressed: _clearRoute,
-                    ),
-
-                  ],
-                ),
-              ),
-            ),
         ],
       ),
     );

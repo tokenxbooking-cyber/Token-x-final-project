@@ -230,4 +230,61 @@ void main() {
       expect(tracker.canAutoReload, isTrue);
     });
   });
+
+  group('buildGoogleMapsDirectionsUri', () {
+    test('builds full Google Maps directions URL with origin and destination coords', () {
+      final uri = buildGoogleMapsDirectionsUri(
+        originLat: 21.2514,
+        originLng: 81.6296,
+        destLat: 21.1938,
+        destLng: 81.3509,
+        destAddress: 'Apex Clinic, Bhilai',
+      );
+
+      expect(uri, isNotNull);
+      expect(uri!.scheme, 'https');
+      expect(uri.host, 'www.google.com');
+      expect(uri.path, '/maps/dir/');
+      expect(uri.queryParameters['api'], '1');
+      expect(uri.queryParameters['origin'], '21.251400,81.629600');
+      expect(uri.queryParameters['destination'], '21.193800,81.350900');
+      expect(uri.queryParameters['travelmode'], 'driving');
+    });
+
+    test('omits origin when user location is unavailable so Google Maps uses GPS', () {
+      final uri = buildGoogleMapsDirectionsUri(
+        destLat: 21.1938,
+        destLng: 81.3509,
+      );
+
+      expect(uri, isNotNull);
+      expect(uri!.queryParameters.containsKey('origin'), isFalse);
+      expect(uri.queryParameters['destination'], '21.193800,81.350900');
+    });
+
+    test('falls back to address when destination coordinates are absent', () {
+      final uri = buildGoogleMapsDirectionsUri(
+        originLat: 21.2514,
+        originLng: 81.6296,
+        destAddress: '  City Care Clinic, Shankar Nagar, Raipur  ',
+      );
+
+      expect(uri, isNotNull);
+      expect(
+        uri!.queryParameters['destination'],
+        'City Care Clinic, Shankar Nagar, Raipur',
+      );
+    });
+
+    test('returns null when neither destination coords nor address are present', () {
+      expect(
+        buildGoogleMapsDirectionsUri(originLat: 21.2514, originLng: 81.6296),
+        isNull,
+      );
+      expect(
+        buildGoogleMapsDirectionsUri(destAddress: '   '),
+        isNull,
+      );
+    });
+  });
 }

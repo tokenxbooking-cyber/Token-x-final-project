@@ -175,5 +175,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
     expect(find.text('Location & Hours'), findsOneWidget);
+
+    // 9. Switch to Split Shift preset on Step 3 (e.g. doctor morning + evening timings)
+    final splitPresetFinder = find.text('Split Shift (9–12 & 3–9)');
+    await tester.ensureVisible(splitPresetFinder);
+    await tester.tap(splitPresetFinder);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Daily Operating Sessions (2)'), findsOneWidget);
+    expect(find.text('Morning Session'), findsOneWidget);
+    expect(find.text('Evening Session'), findsOneWidget);
+    expect(find.text('09:00 AM'), findsOneWidget);
+    expect(find.text('12:00 PM'), findsOneWidget);
+    expect(find.text('03:00 PM'), findsOneWidget);
+    expect(find.text('09:00 PM'), findsOneWidget);
   });
 }

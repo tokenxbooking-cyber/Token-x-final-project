@@ -8,6 +8,7 @@ import '../services/auth_service.dart';
 import '../services/insforge_repository.dart';
 import '../services/map_config.dart';
 import '../services/image_upload_service.dart';
+import '../services/working_hours_helper.dart';
 import 'home_screen.dart';
 import 'search_screen.dart';
 import 'booking_confirmation_screen.dart';
@@ -188,67 +189,10 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
     _dates = ServiceSelectionScreen.buildAllowedBookingDates();
   }
 
-  TimeOfDay? _parseTimeString(String? raw) {
-    if (raw == null || raw.trim().isEmpty) return null;
-    final str = raw.trim().toUpperCase();
-
-    // Match 12-hour: e.g. "10:00 AM", "10:30 PM", "10 AM", "9 PM"
-    final amPmMatch = RegExp(r'^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)$').firstMatch(str);
-    if (amPmMatch != null) {
-      int hour = int.parse(amPmMatch.group(1)!);
-      int minute = amPmMatch.group(2) != null ? int.parse(amPmMatch.group(2)!) : 0;
-      final isPm = amPmMatch.group(3) == 'PM';
-      if (isPm && hour < 12) hour += 12;
-      if (!isPm && hour == 12) hour = 0;
-      return TimeOfDay(hour: hour, minute: minute);
-    }
-
-    // Match 24-hour: e.g. "10:00", "22:00"
-    final h24Match = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(str);
-    if (h24Match != null) {
-      int hour = int.parse(h24Match.group(1)!);
-      int minute = int.parse(h24Match.group(2)!);
-      return TimeOfDay(hour: hour, minute: minute);
-    }
-
-    return null;
-  }
-
   List<Map<String, dynamic>> _generateTimeSlots(Map<String, dynamic>? workingHours) {
-    TimeOfDay start = const TimeOfDay(hour: 9, minute: 0);
-    TimeOfDay end = const TimeOfDay(hour: 18, minute: 0);
-
-    if (workingHours != null) {
-      final s = _parseTimeString(workingHours['start']?.toString());
-      final e = _parseTimeString(workingHours['end']?.toString());
-      if (s != null) start = s;
-      if (e != null) end = e;
-    }
-
-    int startMin = start.hour * 60 + start.minute;
-    int endMin = end.hour * 60 + end.minute;
-
-    if (endMin <= startMin) {
-      endMin = startMin + 8 * 60; // 8-hour shift fallback
-    }
-
-    final List<Map<String, dynamic>> slots = [];
-    int current = startMin;
-    while (current <= endMin) {
-      final h = current ~/ 60;
-      final m = current % 60;
-      final hour12 = (h % 12 == 0) ? 12 : (h % 12);
-      final amPm = (h < 12 || h == 24) ? 'AM' : 'PM';
-      final timeStr = '${hour12.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')} $amPm';
-      slots.add({
-        'time': timeStr,
-        'available': true,
-      });
-      current += 30; // 30-minute interval
-    }
-
-    if (slots.isEmpty) {
-      slots.add({'time': '10:00 AM', 'available': true});
+    final slots = WorkingHoursHelper.generateTimeSlots(workingHours);
+    if (_selectedTimeIndex >= slots.length) {
+      _selectedTimeIndex = 0;
     }
     return slots;
   }
@@ -422,14 +366,10 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
   }
 
   String _getWorkingHoursDisplay() {
-    if (_provider?.workingHours != null) {
-      final s = _provider!.workingHours!['start']?.toString();
-      final e = _provider!.workingHours!['end']?.toString();
-      if (s != null && e != null && s.isNotEmpty && e.isNotEmpty) {
-        return '$s - $e';
-      }
+    if (_provider?.workingHours == null || _provider!.workingHours!.isEmpty) {
+      return '09:00 AM - 06:00 PM';
     }
-    return '10:00 AM - 10:00 PM';
+    return WorkingHoursHelper.formatDisplayHours(_provider!.workingHours);
   }
 
   IconData _getCategoryIcon() {
@@ -770,12 +710,14 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
                                     children: [
                                       const Icon(Icons.access_time_filled, size: 14, color: Color(0xFF0052CC)),
                                       const SizedBox(width: 6),
-                                      Text(
-                                        'Hours: ${_getWorkingHoursDisplay()}',
-                                        style: GoogleFonts.poppins(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: const Color(0xFF0052CC),
+                                      Flexible(
+                                        child: Text(
+                                          'Hours: ${_getWorkingHoursDisplay()}',
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: const Color(0xFF0052CC),
+                                          ),
                                         ),
                                       ),
                                     ],

@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:mobile/data/services_data.dart';
 import 'package:mobile/models/provider_model.dart';
 import 'package:mobile/screens/service_selection_screen.dart';
+import 'package:mobile/services/working_hours_helper.dart';
 
 final _transparentPngBytes = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
@@ -206,6 +207,134 @@ void main() {
         ServiceSelectionScreen.formatCombinedServiceNames(picked, fallback: 'Salon'),
         'Royal Haircut, Head Massage',
       );
+    });
+  });
+
+  group('WorkingHoursHelper split-shift schedules', () {
+    test('generates split-shift slots while skipping mid-day break and supporting legacy maps', () {
+      final splitPayload = WorkingHoursHelper.buildWorkingHoursPayload(
+        shifts: WorkingHoursHelper.defaultSplitShifts(),
+        daysOff: const ['Sunday'],
+        workingDays: const ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+      );
+
+      expect(splitPayload['start'], '09:00 AM');
+      expect(splitPayload['end'], '09:00 PM');
+      expect(splitPayload['shifts'], hasLength(2));
+      expect(
+        WorkingHoursHelper.formatDisplayHours(splitPayload),
+        '09:00 AM - 12:00 PM · 03:00 PM - 09:00 PM',
+      );
+
+      final slots = WorkingHoursHelper.generateTimeSlots(splitPayload);
+      final times = slots.map((s) => s['time'] as String).toList();
+      expect(times, contains('09:00 AM'));
+      expect(times, contains('11:30 AM'));
+      expect(times, isNot(contains('12:00 PM')));
+      expect(times, isNot(contains('01:00 PM')));
+      expect(times, isNot(contains('02:30 PM')));
+      expect(times, contains('03:00 PM'));
+      expect(times, contains('08:30 PM'));
+      expect(times.length, 18);
+
+      // Legacy single-shift format remains fully supported
+      final legacySlots = WorkingHoursHelper.generateTimeSlots({
+        'start': '10:00 AM',
+        'end': '12:00 PM',
+      });
+      expect(
+        legacySlots.map((s) => s['time']).toList(),
+        ['10:00 AM', '10:30 AM', '11:00 AM', '11:30 AM'],
+      );
+    });
+
+    test('validateShifts rejects reversed or overlapping sessions and appendNextShift adds second shift', () {
+      expect(
+        WorkingHoursHelper.validateShifts(const [
+          WorkingShift(label: 'Morning Session', start: '12:00 PM', end: '09:00 AM'),
+        ]),
+        isNotNull,
+      );
+      expect(
+        WorkingHoursHelper.validateShifts(const [
+          WorkingShift(label: 'Morning Session', start: '09:00 AM', end: '02:00 PM'),
+          WorkingShift(label: 'Evening Session', start: '01:00 PM', end: '08:00 PM'),
+        ]),
+        isNotNull,
+      );
+      expect(
+        WorkingHoursHelper.validateShifts(WorkingHoursHelper.defaultSplitShifts()),
+        isNull,
+      );
+
+      final expanded = WorkingHoursHelper.appendNextShift(const [
+        WorkingShift(label: 'Full Day', start: '09:00 AM', end: '12:00 PM'),
+      ]);
+      expect(expanded, hasLength(2));
+      expect(expanded[0].label, 'Morning Session');
+      expect(expanded[1].label, 'Evening Session');
+      expect(WorkingHoursHelper.validateShifts(expanded), isNull);
+    });
+
+    testWidgets(
+        'ServiceSelectionScreen renders split-shift doctor timings and hides mid-day break slots',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final splitHours = WorkingHoursHelper.buildWorkingHoursPayload(
+        shifts: WorkingHoursHelper.defaultSplitShifts(),
+      );
+
+      final doctor = ProviderModel(
+        id: 'prov-doc-split',
+        businessName: 'Dr. Mehta Clinic',
+        category: 'Clinic / Doctor',
+        phone: '+91 9876543212',
+        city: 'Raipur',
+        address: 'Civil Lines, Raipur',
+        isActive: true,
+        isVerified: true,
+        isOpen: true,
+        hourlyRate: 500,
+        workingHours: splitHours,
+        services: const [
+          {
+            'id': 'doc-opd',
+            'name': 'OPD Consultation',
+            'fee': 500,
+            'price': 500,
+            'duration': 30,
+            'is_available': true,
+          },
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ServiceSelectionScreen(
+            provider: doctor,
+            selectedService: ServiceItemModel(
+              id: doctor.id,
+              title: doctor.category,
+              providerName: doctor.businessName,
+              startingPrice: 500,
+              price: 500,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(
+        find.text('Hours: 09:00 AM - 12:00 PM · 03:00 PM - 09:00 PM'),
+        findsOneWidget,
+      );
+      expect(find.text('Available Time Slots (18)'), findsOneWidget);
+      expect(find.text('09:00 AM'), findsOneWidget);
+      expect(find.text('03:00 PM'), findsOneWidget);
+      expect(find.text('01:00 PM'), findsNothing);
     });
   });
 }
