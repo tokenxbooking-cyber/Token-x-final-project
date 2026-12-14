@@ -91,8 +91,11 @@ class RazorpayPaymentService {
     if (prefillEmail != null && prefillEmail.trim().isNotEmpty) {
       prefill['email'] = prefillEmail.trim();
     }
-    if (prefillContact != null && prefillContact.trim().isNotEmpty) {
-      prefill['contact'] = prefillContact.trim();
+    if (prefillContact != null) {
+      final cleanContact = prefillContact.replaceAll(RegExp(r'[^\d+]'), '');
+      if (cleanContact.length >= 10) {
+        prefill['contact'] = cleanContact;
+      }
     }
 
     final notes = <String, String>{
@@ -171,7 +174,7 @@ class RazorpayPaymentService {
               if (userId != null && userId.isNotEmpty) 'user_id': userId,
             }),
           )
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 5));
 
       if (res.statusCode >= 200 && res.statusCode < 300) {
         final decoded = jsonDecode(res.body);
@@ -209,7 +212,7 @@ class RazorpayPaymentService {
               'razorpay_signature': signature,
             }),
           )
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 5));
 
       if (res.statusCode >= 200 && res.statusCode < 300) {
         final decoded = jsonDecode(res.body);

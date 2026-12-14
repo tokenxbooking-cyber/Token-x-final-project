@@ -45,6 +45,26 @@ void main() {
       expect((options['notes'] as Map)['payment_type'], 'provider_subscription');
     });
 
+    test('buildCheckoutOptions sanitizes prefill contact and omits invalid short numbers', () {
+      final valid = RazorpayPaymentService.buildCheckoutOptions(
+        keyId: 'rzp_live_UBsFeUb6Am4VbI',
+        amountInRupees: kCustomerTokenFee,
+        description: 'Token-X Booking',
+        paymentType: RazorpayPaymentType.bookingToken,
+        prefillContact: '+91 62616-66547',
+      );
+      expect((valid['prefill'] as Map)['contact'], '+916261666547');
+
+      final invalid = RazorpayPaymentService.buildCheckoutOptions(
+        keyId: 'rzp_live_UBsFeUb6Am4VbI',
+        amountInRupees: kCustomerTokenFee,
+        description: 'Token-X Booking',
+        paymentType: RazorpayPaymentType.bookingToken,
+        prefillContact: '12345',
+      );
+      expect(invalid.containsKey('prefill'), isFalse);
+    });
+
     test('friendlyFailureMessage maps Razorpay error codes cleanly without raw leaks', () {
       expect(
         RazorpayPaymentService.friendlyFailureMessage(
