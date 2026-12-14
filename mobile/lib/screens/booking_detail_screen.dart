@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'chat_interface_screen.dart';
 import 'browse_categories_screen.dart';
 import 'live_queue_tracking_screen.dart';
 import '../services/insforge_repository.dart';
@@ -87,11 +86,15 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
       _bookingData['category']?.toString() ??
       'Professional Service';
 
-  String get _providerPhone =>
-      _provider?['phone']?.toString() ?? '+91 98765 43210';
-
   String get _providerAddress =>
       _provider?['address']?.toString() ?? 'Main Market, City Center';
+
+  String get _paymentMethodLabel {
+    final notes = (_bookingData['notes']?.toString() ?? '').toLowerCase();
+    if (notes.contains('razorpay')) return 'Paid via Razorpay';
+    if (notes.contains('upi')) return 'Paid via UPI';
+    return 'Paid';
+  }
 
   String get _providerId =>
       _bookingData['provider_id']?.toString() ??
@@ -472,42 +475,26 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
                   const SizedBox(height: 12),
                   const Divider(color: Colors.white24, height: 1),
                   const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _providerName,
-                            style: GoogleFonts.poppins(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          ),
-                          Text(
-                            _providerCategory,
-                            style: GoogleFonts.poppins(
-                              fontSize: 12,
-                              color: Colors.white.withValues(alpha: 0.85),
-                            ),
-                          ),
-                        ],
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(8),
+                      Text(
+                        _providerName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
                         ),
-                        child: Text(
-                          _serviceName,
-                          style: GoogleFonts.poppins(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            color: Colors.white,
-                          ),
+                      ),
+                      Text(
+                        _providerCategory,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          color: Colors.white.withValues(alpha: 0.85),
                         ),
                       ),
                     ],
@@ -666,54 +653,6 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
                       ),
                     ],
                   ),
-                  if (_providerPhone.isNotEmpty) ...[
-                    const Divider(height: 20, color: Color(0xFFE4E2E1)),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.phone, size: 16, color: Color(0xFF0052CC)),
-                            const SizedBox(width: 8),
-                            Text(
-                              _providerPhone,
-                              style: GoogleFonts.poppins(
-                                fontSize: 13,
-                                color: const Color(0xFF1B1C1C),
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                        OutlinedButton(
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) =>
-                                    ChatInterfaceScreen(providerName: _providerName),
-                              ),
-                            );
-                          },
-                          style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: Color(0xFF0052CC)),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                          ),
-                          child: Text(
-                            'Chat',
-                            style: GoogleFonts.poppins(
-                              fontSize: 12,
-                              color: const Color(0xFF0052CC),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
                 ],
               ),
             ),
@@ -781,25 +720,58 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
                   ),
                   const Divider(height: 24, color: Color(0xFFE4E2E1)),
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.design_services_outlined,
+                          color: Color(0xFF0052CC), size: 20),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Booked Services',
+                              style: GoogleFonts.poppins(
+                                fontSize: 11,
+                                color: const Color(0xFF737685),
+                              ),
+                            ),
+                            Text(
+                              _serviceName,
+                              style: GoogleFonts.poppins(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF1B1C1C),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 24, color: Color(0xFFE4E2E1)),
+                  Row(
                     children: [
                       const Icon(Icons.currency_rupee, color: Color(0xFF059669), size: 20),
                       const SizedBox(width: 12),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Amount Paid',
-                            style: GoogleFonts.poppins(fontSize: 11, color: const Color(0xFF737685)),
-                          ),
-                          Text(
-                            '₹${_feePaid.toStringAsFixed(2)} (Paid via UPI)',
-                            style: GoogleFonts.poppins(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                              color: const Color(0xFF059669),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Amount Paid',
+                              style: GoogleFonts.poppins(fontSize: 11, color: const Color(0xFF737685)),
                             ),
-                          ),
-                        ],
+                            Text(
+                              '₹${_feePaid.toStringAsFixed(2)} ($_paymentMethodLabel)',
+                              style: GoogleFonts.poppins(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                color: const Color(0xFF059669),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -827,14 +799,19 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Status Timeline',
-                        style: GoogleFonts.poppins(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF1B1C1C),
+                      Expanded(
+                        child: Text(
+                          'Status Timeline',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF1B1C1C),
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
@@ -872,17 +849,24 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
                   ),
                   const SizedBox(height: 16),
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      _buildTimelineStep(title: 'Booked', status: _StepStatus.completed),
-                      _buildTimelineStep(title: 'Confirmed', status: _StepStatus.completed),
-                      _buildTimelineStep(
-                        title: isExpired ? 'Expired' : (isPostponed ? 'Postponed' : 'Scheduled'),
-                        status: isExpired ? _StepStatus.expired : _StepStatus.active,
+                      Expanded(
+                        child: _buildTimelineStep(title: 'Booked', status: _StepStatus.completed),
                       ),
-                      _buildTimelineStep(
-                        title: 'Completed',
-                        status: isCompleted ? _StepStatus.completed : _StepStatus.pending,
+                      Expanded(
+                        child: _buildTimelineStep(title: 'Confirmed', status: _StepStatus.completed),
+                      ),
+                      Expanded(
+                        child: _buildTimelineStep(
+                          title: isExpired ? 'Expired' : (isPostponed ? 'Postponed' : 'Scheduled'),
+                          status: isExpired ? _StepStatus.expired : _StepStatus.active,
+                        ),
+                      ),
+                      Expanded(
+                        child: _buildTimelineStep(
+                          title: 'Completed',
+                          status: isCompleted ? _StepStatus.completed : _StepStatus.pending,
+                        ),
                       ),
                     ],
                   ),
@@ -1108,6 +1092,9 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
         const SizedBox(height: 4),
         Text(
           title,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: GoogleFonts.poppins(
             fontSize: 11,
             fontWeight: status == _StepStatus.active ? FontWeight.w600 : FontWeight.w400,

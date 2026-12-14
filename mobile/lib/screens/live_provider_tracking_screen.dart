@@ -18,7 +18,6 @@ import '../services/routing_service.dart';
 import '../services/tracking_service.dart';
 import '../services/map_config.dart';
 import '../widgets/location_guard_dialog.dart';
-import 'chat_interface_screen.dart';
 
 class LiveProviderTrackingScreen extends StatefulWidget {
   final String providerId;
@@ -511,23 +510,6 @@ class _LiveProviderTrackingScreenState
                                             const Color(0xFF434654))),
                               ],
                             ),
-                          ),
-                          Row(
-                            children: [
-                              IconButton(
-                                onPressed: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        ChatInterfaceScreen(
-                                      providerName: widget.providerName,
-                                    ),
-                                  ),
-                                ),
-                                icon: const Icon(Icons.chat_outlined,
-                                    color: Color(0xFF0052CC)),
-                              ),
-                            ],
                           ),
                         ],
                       ),
