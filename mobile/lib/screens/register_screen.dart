@@ -7,6 +7,7 @@ import '../services/auth_service.dart';
 import '../services/insforge_repository.dart';
 import 'phone_auth_screen.dart';
 import 'profile_setup_screen.dart';
+import 'provider_profile_setup_screen.dart';
 import 'role_selection_screen.dart';
 import '../services/local_storage_helper.dart';
 import '../services/crash_shield_service.dart';
@@ -156,11 +157,37 @@ class _RegisterScreenState extends State<RegisterScreen> {
         }
       }
 
+      if ((session.user.name ?? '').trim().isNotEmpty && userFullName.isEmpty) {
+        userFullName = session.user.name!.trim();
+        userName = userFullName.split(' ').first;
+      }
+      if ((session.user.email ?? '').trim().isNotEmpty && userEmail.isEmpty) {
+        userEmail = session.user.email!.trim();
+      }
+      try {
+        await LocalStorageHelper.setString('is_logged_in', 'true');
+        await LocalStorageHelper.setString('user_id', session.user.id);
+        await LocalStorageHelper.setString('last_active_role', selectedRole);
+        if (userFullName.isNotEmpty) {
+          await LocalStorageHelper.setString('user_full_name', userFullName);
+        }
+        if (userEmail.isNotEmpty) {
+          await LocalStorageHelper.setString('user_email', userEmail);
+        }
+      } catch (_) {}
+
       if (!mounted) return;
       if (selectedRole == 'Customer') {
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(builder: (context) => const ProfileSetupScreen()),
+        );
+      } else if (selectedRole == 'Individual Service Provider') {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const ProviderProfileSetupScreen(),
+          ),
         );
       } else {
         Navigator.pushReplacement(
