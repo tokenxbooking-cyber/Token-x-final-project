@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../services/auth_service.dart';
+import '../services/local_storage_helper.dart';
 import '../services/notification_service.dart';
 import '../globals.dart' as g;
 
@@ -19,15 +21,23 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   StreamSubscription? _updateSub;
   Timer? _pollingTimer;
 
+  String? _cachedProviderId;
+  String? _cachedUserId;
+
   String get _currentUserId {
-    if (_isProvider) {
-      return g.kDevProviderId;
+    final authId =
+        AuthService.currentUser?.id ?? AuthService.currentFirebaseUser?.uid;
+    if (authId != null && authId.isNotEmpty) return authId;
+    if (_cachedUserId != null && _cachedUserId!.isNotEmpty) {
+      return _cachedUserId!;
     }
-    final uid = AuthService.currentUser?.id ??
-        AuthService.currentFirebaseUser?.uid ??
-        (g.kDevelopmentAuthBypass ? g.kDevCustomerId : null) ??
-        '00000000-0000-0000-0000-000000000001';
-    return uid;
+    if (kDebugMode && g.kDevelopmentAuthBypass) {
+      return _isProvider ? g.kDevProviderId : g.kDevCustomerId;
+    }
+    if (_isProvider && _cachedProviderId != null && _cachedProviderId!.isNotEmpty) {
+      return _cachedProviderId!;
+    }
+    return '00000000-0000-0000-0000-000000000001';
   }
 
   bool get _isProvider => g.selectedRole != 'Customer';
@@ -62,14 +72,20 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Future<void> _loadNotifications({bool silent = false}) async {
     if (!silent) setState(() => _isLoading = true);
     try {
+      _cachedUserId ??= await LocalStorageHelper.getString('user_id');
+      if (_isProvider) {
+        _cachedProviderId ??=
+            await LocalStorageHelper.getString('active_provider_id');
+      }
       final list = await NotificationService().getNotifications(
         _currentUserId,
         isProvider: _isProvider,
         userName: g.userName,
+        providerId: _isProvider ? _cachedProviderId : null,
       );
       if (mounted) {
         setState(() {
-          _notifications = list;
+          _notifications = NotificationService.filterInAppNotifications(list);
           _isLoading = false;
         });
       }
@@ -79,7 +95,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   Future<void> _markAllAsRead() async {
-    await NotificationService().markAllAsRead(_currentUserId);
+    await NotificationService().markAllAsRead(
+      _currentUserId,
+      extraUserIds: _isProvider && _cachedProviderId != null
+          ? [_cachedProviderId!]
+          : const [],
+    );
     await _loadNotifications(silent: true);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(

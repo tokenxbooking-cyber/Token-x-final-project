@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -22,6 +23,7 @@ import '../services/address_suggestions_service.dart';
 import '../widgets/address_picker_sheet.dart';
 import '../services/map_config.dart';
 import '../services/local_storage_helper.dart';
+import '../services/notification_service.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -108,6 +110,12 @@ class _HomeScreenState extends State<HomeScreen> {
         return;
       }
       final bookings = await repo.getCustomerBookings(currentUid);
+      unawaited(
+        NotificationService().syncIncomingNotifications(
+          currentUid,
+          isProvider: false,
+        ),
+      );
       // Find the first active (confirmed, serving, upcoming, in_progress) booking that is NOT expired
       final active = bookings.where((b) {
         if (isBookingExpired(b)) return false;

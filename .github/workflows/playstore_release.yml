@@ -77,7 +77,8 @@ jobs:
             test/provider_profile_setup_test.dart \
             test/nearby_providers_test.dart \
             test/razorpay_payment_test.dart \
-            test/google_sign_in_test.dart
+            test/google_sign_in_test.dart \
+            test/notification_service_test.dart
 
       - name: Assemble .env.local from GitHub Secrets
         env:

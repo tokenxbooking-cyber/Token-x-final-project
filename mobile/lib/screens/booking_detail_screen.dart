@@ -125,7 +125,11 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
     final id = _bookingData['id']?.toString();
     if (id != null && id.isNotEmpty) {
       try {
-        await BookingRepository().updateStatus(id, 'postponed');
+        await BookingRepository().updateStatus(
+          id,
+          'postponed',
+          sendNotification: false,
+        );
       } catch (_) {}
     }
 

@@ -1253,19 +1253,24 @@ class BookingRepository {
 
   /// Update booking status. Valid values:
   ///   upcoming | in_progress | completed | postponed | expired | cancelled
-  Future<void> updateStatus(String bookingId, String status, {double? providerSettledAmount}) async {
-    if (status == 'completed') {
+  Future<void> updateStatus(
+    String bookingId,
+    String status, {
+    double? providerSettledAmount,
+    bool sendNotification = true,
+  }) async {
+    Map<String, dynamic>? existing;
+    if (status == 'completed' || sendNotification) {
       try {
-        final existing = await getBookingById(bookingId);
-        if (existing != null) {
-          final curStatus = existing['status']?.toString().toLowerCase();
-          final bool expired = curStatus == 'expired' || isBookingExpired(existing);
-          if (expired) {
-            throw Exception('Expired appointments cannot be completed.');
-          }
-        }
-      } catch (e) {
-        if (e.toString().contains('Expired')) rethrow;
+        existing = await getBookingById(bookingId);
+      } catch (_) {}
+    }
+
+    if (status == 'completed' && existing != null) {
+      final curStatus = existing['status']?.toString().toLowerCase();
+      final bool expired = curStatus == 'expired' || isBookingExpired(existing);
+      if (expired) {
+        throw Exception('Expired appointments cannot be completed.');
       }
     }
 
@@ -1306,6 +1311,96 @@ class BookingRepository {
         }
       } catch (_) {}
     }
+
+    if (sendNotification && existing != null) {
+      _dispatchStatusChangeNotifications(
+        bookingId: bookingId,
+        existing: existing,
+        newStatus: status,
+        providerSettledAmount: providerSettledAmount,
+      );
+    }
+  }
+
+  void _dispatchStatusChangeNotifications({
+    required String bookingId,
+    required Map<String, dynamic> existing,
+    required String newStatus,
+    double? providerSettledAmount,
+  }) {
+    final prevStatus = (existing['status']?.toString() ?? '').toLowerCase();
+    final nextStatus = newStatus.toLowerCase();
+    if (prevStatus == nextStatus) return;
+
+    final customerId = existing['customer_id']?.toString() ?? '';
+    final providerId = existing['provider_id']?.toString() ?? '';
+    final tokenDisplay = existing['token_display']?.toString() ??
+        'TK-${existing['token_number'] ?? ''}';
+    final service = existing['service']?.toString() ?? 'Service';
+    final prov = existing['providers'] as Map<String, dynamic>?;
+    final providerName = prov?['business_name']?.toString() ?? 'Service Provider';
+
+    Future.microtask(() async {
+      try {
+        final ns = NotificationService();
+        switch (nextStatus) {
+          case 'in_progress':
+            await ns.notifyQueueTurnCalling(
+              customerId: customerId,
+              tokenDisplay: tokenDisplay,
+              providerName: providerName,
+              service: service,
+              bookingId: bookingId,
+            );
+            break;
+          case 'completed':
+            await ns.notifyBookingCompleted(
+              customerId: customerId,
+              providerId: providerId,
+              tokenDisplay: tokenDisplay,
+              service: service,
+              providerName: providerName,
+              settledAmount: providerSettledAmount,
+              bookingId: bookingId,
+            );
+            break;
+          case 'cancelled':
+            await ns.notifyBookingCancelled(
+              customerId: customerId,
+              providerId: providerId,
+              tokenDisplay: tokenDisplay,
+              service: service,
+              providerName: providerName,
+              bookingId: bookingId,
+            );
+            break;
+          case 'postponed':
+            await ns.notifyQueueStatusChanged(
+              customerId: customerId,
+              tokenDisplay: tokenDisplay,
+              providerName: providerName,
+              title: 'Token Placed on Hold ⏸️',
+              body:
+                  'Your token $tokenDisplay at $providerName was placed on temporary hold.',
+              bookingId: bookingId,
+            );
+            break;
+          case 'upcoming':
+            if (prevStatus == 'in_progress' || prevStatus == 'postponed') {
+              await ns.notifyQueueStatusChanged(
+                customerId: customerId,
+                tokenDisplay: tokenDisplay,
+                providerName: providerName,
+                title: 'Queue Position Updated ⏳',
+                body:
+                    'Token $tokenDisplay at $providerName has been returned to the active waiting queue.',
+                bookingId: bookingId,
+              );
+            }
+            break;
+        }
+      } catch (_) {}
+    });
   }
 
   /// Get a single booking by ID (with provider details)

@@ -14,6 +14,7 @@ import 'services/env_config.dart';
 import 'services/insforge_client.dart';
 import 'services/local_storage_helper.dart';
 import 'services/network_service.dart';
+import 'services/notification_service.dart';
 import 'widgets/consumer_safe_fallback.dart';
 import 'widgets/offline_error_view.dart';
 
@@ -87,14 +88,48 @@ void main() {
       () => AuthService.initialize(),
     );
 
+    await CrashShieldService.instance.runSafeInit(
+      'notifications',
+      () => NotificationService().initializePlatformNotifications(),
+    );
+
     NetworkService.instance.startMonitoring();
 
     runApp(const ProviderScope(child: TokenXApp()));
   });
 }
 
-class TokenXApp extends StatelessWidget {
+class TokenXApp extends StatefulWidget {
   const TokenXApp({super.key});
+
+  @override
+  State<TokenXApp> createState() => _TokenXAppState();
+}
+
+class _TokenXAppState extends State<TokenXApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    NotificationService().onAppForeground();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      NotificationService().onAppForeground();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached ||
+        state == AppLifecycleState.hidden) {
+      NotificationService().onAppBackground();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

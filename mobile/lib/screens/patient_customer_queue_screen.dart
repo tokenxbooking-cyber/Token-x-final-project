@@ -6,6 +6,7 @@ import 'home_screen.dart';
 import 'search_screen.dart';
 import 'booking_history_screen.dart';
 import 'customer_profile_screen.dart';
+import 'notifications_screen.dart';
 
 class PatientCustomerQueueScreen extends StatefulWidget {
   const PatientCustomerQueueScreen({super.key});
@@ -74,7 +75,12 @@ class _PatientCustomerQueueScreenState extends State<PatientCustomerQueueScreen>
         actions: [
           IconButton(
             icon: const Icon(Icons.notifications_outlined, color: Colors.white),
-            onPressed: () {},
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+              );
+            },
           ),
         ],
       ),

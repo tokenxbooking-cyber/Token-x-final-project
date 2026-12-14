@@ -5,6 +5,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import '../globals.dart' as g;
 import '../services/insforge_repository.dart';
 import '../services/auth_service.dart';
+import '../services/notification_service.dart';
 import 'home_screen.dart';
 import 'search_screen.dart';
 import 'booking_history_screen.dart';
@@ -626,6 +627,7 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
                 (v) {
                   localSet(() => g.notificationsEnabled = v);
                   setState(() {});
+                  NotificationService().setPushEnabled(v);
                 },
               ),
               const Divider(height: 24),
@@ -882,8 +884,10 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
                 trailing: Switch(
                   value: g.notificationsEnabled,
                   activeColor: const Color(0xFF001F5C),
-                  onChanged: (v) =>
-                      setState(() => g.notificationsEnabled = v),
+                  onChanged: (v) {
+                    setState(() => g.notificationsEnabled = v);
+                    NotificationService().setPushEnabled(v);
+                  },
                 ),
               ),
               _MenuItem(

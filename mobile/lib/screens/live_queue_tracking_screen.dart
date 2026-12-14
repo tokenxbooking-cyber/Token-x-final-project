@@ -3,6 +3,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'dart:async';
 import '../services/insforge_repository.dart';
 import '../services/crash_shield_service.dart';
+import '../services/notification_service.dart';
+import '../services/auth_service.dart';
+import '../globals.dart';
 import 'home_screen.dart';
 import 'search_screen.dart';
 import 'booking_history_screen.dart';
@@ -49,6 +52,8 @@ class _LiveQueueTrackingScreenState extends State<LiveQueueTrackingScreen>
   String _liveProviderName = '';
   String _liveServiceName = '';
   String _liveTokenDisplay = '';
+  bool _notifiedTurnCalling = false;
+  bool _notifiedNextUp = false;
 
   /// Returns the display string for this customer's token.
   /// Prefers token_display from DB, falls back to constructed string.
@@ -128,14 +133,48 @@ class _LiveQueueTrackingScreenState extends State<LiveQueueTrackingScreen>
               (b['token_number'] as int? ?? 0) < widget.tokenNumber)
           .length;
 
+      final newStatus = bookingData?['status'] as String? ?? _bookingStatus;
+      final previousStatus = _bookingStatus;
+
       setState(() {
-        _bookingStatus = bookingData?['status'] as String? ?? _bookingStatus;
+        _bookingStatus = newStatus;
         _queueSnapshot = queue;
         _servingTokenNumber = servingTokNum;
         _servingTokenDisplay = servingTokDisp;
         _peopleAhead = ahead;
         _isLoading = false;
       });
+
+      if (_smsNotifications && notificationsEnabled) {
+        final custId = bookingData?['customer_id']?.toString() ??
+            AuthService.currentUser?.id ??
+            AuthService.currentFirebaseUser?.uid ??
+            '';
+        if (custId.isNotEmpty) {
+          if (newStatus == 'in_progress' &&
+              previousStatus != 'in_progress' &&
+              !_notifiedTurnCalling) {
+            _notifiedTurnCalling = true;
+            NotificationService().notifyQueueTurnCalling(
+              customerId: custId,
+              tokenDisplay: _myTokenDisplay,
+              providerName: _liveProviderName,
+              service: _liveServiceName,
+              bookingId: widget.bookingId.isNotEmpty ? widget.bookingId : null,
+            );
+          } else if (newStatus == 'upcoming' &&
+              ahead == 0 &&
+              !_notifiedNextUp) {
+            _notifiedNextUp = true;
+            NotificationService().notifyQueueNextUp(
+              customerId: custId,
+              tokenDisplay: _myTokenDisplay,
+              providerName: _liveProviderName,
+              bookingId: widget.bookingId.isNotEmpty ? widget.bookingId : null,
+            );
+          }
+        }
+      }
     } catch (_) {
       if (mounted) setState(() => _isLoading = false);
     }

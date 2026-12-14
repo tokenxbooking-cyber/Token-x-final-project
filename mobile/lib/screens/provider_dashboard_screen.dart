@@ -333,8 +333,8 @@ class _ProviderDashboardScreenState
   Future<void> _fetchDashboardData([String? targetProviderId]) async {
     try {
       String? pid = targetProviderId ?? _loadedProviderId;
+      final profileId = ref.read(currentProviderIdProvider);
       if (pid == null) {
-        final profileId = ref.read(currentProviderIdProvider);
         if (profileId != null) {
           final prov = await ProviderRepository().getByProfileId(profileId, email: userEmail);
           if (prov != null) {
@@ -344,6 +344,19 @@ class _ProviderDashboardScreenState
       }
       pid ??= kDevProviderId;
       _loadedProviderId = pid;
+      if (pid != kDevProviderId) {
+        await LocalStorageHelper.setString('active_provider_id', pid);
+      }
+      unawaited(
+        NotificationService().syncIncomingNotifications(
+          pid,
+          isProvider: true,
+          providerId: pid,
+          extraUserIds: [
+            if (profileId != null && profileId.isNotEmpty) profileId,
+          ],
+        ),
+      );
 
       final bookings = await BookingRepository().getProviderBookings(pid);
       List<Map<String, dynamic>> revs = [];

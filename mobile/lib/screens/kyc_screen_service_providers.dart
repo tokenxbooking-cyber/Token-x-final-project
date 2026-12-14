@@ -10,6 +10,7 @@ import '../services/insforge_repository.dart';
 import '../services/local_storage_helper.dart';
 import '../services/whatsapp_service.dart';
 import '../services/crash_shield_service.dart';
+import '../services/notification_service.dart';
 import 'provider_dashboard_screen.dart';
 
 class KycScreenServiceProviders extends StatefulWidget {
@@ -259,10 +260,12 @@ class _KycScreenServiceProvidersState extends State<KycScreenServiceProviders>
   Future<void> _markProviderVerified() async {
     try {
       final user = AuthService.currentUser;
+      String? verifiedProvId;
       if (user != null) {
         final profileUuid = firebaseUidToUuid(user.id);
         final prov = await ProviderRepository().getByProfileId(profileUuid);
         if (prov != null) {
+          verifiedProvId = prov['id'] as String?;
           await ProviderRepository().updateProvider(prov['id'] as String, {
             'is_verified': true,
             'is_active': true,
@@ -280,6 +283,18 @@ class _KycScreenServiceProvidersState extends State<KycScreenServiceProviders>
       await LocalStorageHelper.setString('provider_membership_expiry', expiry.toIso8601String());
       await LocalStorageHelper.setString('provider_membership_purchased', now.toIso8601String());
       await LocalStorageHelper.setString('last_active_role', 'Individual Service Provider');
+      if (verifiedProvId != null && verifiedProvId.isNotEmpty) {
+        await LocalStorageHelper.setString('active_provider_id', verifiedProvId);
+        await NotificationService().notifyKycVerified(
+          providerId: verifiedProvId,
+          businessName: widget.providerName ?? userFullName,
+        );
+      } else if (user != null) {
+        await NotificationService().notifyKycVerified(
+          providerId: user.id,
+          businessName: widget.providerName ?? userFullName,
+        );
+      }
 
       // WhatsApp KYC Verified confirmation
       if (userPhone.isNotEmpty) {
