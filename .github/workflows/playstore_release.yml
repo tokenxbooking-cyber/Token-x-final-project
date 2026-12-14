@@ -79,7 +79,8 @@ jobs:
             test/razorpay_payment_test.dart \
             test/google_sign_in_test.dart \
             test/notification_service_test.dart \
-            test/booking_detail_screen_test.dart
+            test/booking_detail_screen_test.dart \
+            test/provider_membership_test.dart
 
       - name: Assemble .env.local from GitHub Secrets
         env:

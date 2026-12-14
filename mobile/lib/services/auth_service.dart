@@ -263,10 +263,25 @@ class AuthService {
       }
     }
     if (error is FirebaseAuthException) {
-      if (error.code == 'account-exists-with-different-credential') {
+      final code = error.code.toLowerCase();
+      if (code == 'web-context-canceled' ||
+          code == 'user-cancelled' ||
+          code == 'cancelled-popup-request' ||
+          code == 'popup-closed-by-user' ||
+          code == 'canceled' ||
+          code == 'error_canceled') {
+        return 'Google Sign-In was cancelled. Please try again or use WhatsApp or Email.';
+      }
+      if (code == 'web-context-already-presented') {
+        return 'Google Sign-In is already open. Please finish signing in.';
+      }
+      if (code == 'network-request-failed') {
+        return 'Unable to connect right now. Please check your internet connection and try again.';
+      }
+      if (code == 'account-exists-with-different-credential') {
         return 'An account with this email already exists. Please log in with Email and Password.';
       }
-      if (error.code == 'operation-not-allowed') {
+      if (code == 'operation-not-allowed') {
         return 'Google Sign-In is not enabled yet. Please sign in using WhatsApp or Email.';
       }
       return friendlyAuthError(error);
@@ -277,83 +292,125 @@ class AuthService {
     );
   }
 
-  static Future<InsForgeSession> signInWithGoogle({bool isLogin = false}) async {
+  static Future<InsForgeSession> _finalizeGoogleFirebaseSignIn(
+    User fbUser, {
+    String? fallbackEmail,
+    String? fallbackName,
+  }) async {
+    // Keep InsForge synced with the authenticated user.
+    await _syncToInsForge(fbUser);
+    final token = await fbUser.getIdToken() ?? '';
+    final resolvedEmail =
+        (fbUser.email != null && fbUser.email!.trim().isNotEmpty)
+            ? fbUser.email!.trim()
+            : (fallbackEmail ?? '').trim();
+    final resolvedName =
+        (fbUser.displayName != null && fbUser.displayName!.trim().isNotEmpty)
+            ? fbUser.displayName!.trim()
+            : fallbackName?.trim();
+    if (resolvedEmail.isNotEmpty) userEmail = resolvedEmail;
+    if (resolvedName != null && resolvedName.isNotEmpty) {
+      userFullName = resolvedName;
+      userName = userFullName.split(' ').first;
+    }
+    if (fbUser.phoneNumber != null && fbUser.phoneNumber!.isNotEmpty) {
+      userPhone = fbUser.phoneNumber!;
+    }
     try {
-      await ensureFirebaseReady();
-      await ensureGoogleSignInInitialized();
-
-      if (!GoogleSignIn.instance.supportsAuthenticate()) {
-        throw Exception(
-          'Google Sign-In is unavailable on this device. Please use WhatsApp or Email.',
-        );
+      await LocalStorageHelper.setString('is_logged_in', 'true');
+      await LocalStorageHelper.setString('user_id', fbUser.uid);
+      if (resolvedEmail.isNotEmpty) {
+        await LocalStorageHelper.setString('user_email', resolvedEmail);
       }
-
-      // Clear any stale cached Google session first so account switching always succeeds cleanly.
-      try {
-        await GoogleSignIn.instance.signOut();
-      } catch (_) {}
-
-      // google_sign_in v7: use authenticate() — throws GoogleSignInException on cancel/config failure.
-      final GoogleSignInAccount googleUser = await GoogleSignIn.instance.authenticate();
-
-      // Obtain the auth details (idToken available in v7).
-      final GoogleSignInAuthentication googleAuth = googleUser.authentication;
-      final idToken = googleAuth.idToken;
-      if (idToken == null || idToken.trim().isEmpty) {
-        throw Exception(
-          'Google did not return a valid login token. Please try again.',
-        );
+      if (userFullName.isNotEmpty) {
+        await LocalStorageHelper.setString('user_full_name', userFullName);
       }
-
-      // Create a Firebase credential using the Google ID token.
-      final credential = GoogleAuthProvider.credential(idToken: idToken);
-
-      // Sign in to Firebase.
-      final cred = await _auth.signInWithCredential(credential);
-      final fbUser = cred.user!;
-
-      // Keep InsForge synced with the authenticated user.
-      await _syncToInsForge(fbUser);
-      final token = await fbUser.getIdToken() ?? '';
-      final resolvedEmail = fbUser.email ?? googleUser.email;
-      final resolvedName = fbUser.displayName ?? googleUser.displayName;
-      if (resolvedEmail.isNotEmpty) userEmail = resolvedEmail;
-      if (resolvedName != null && resolvedName.trim().isNotEmpty) {
-        userFullName = resolvedName.trim();
-        userName = userFullName.split(' ').first;
+      if (userPhone.isNotEmpty) {
+        await LocalStorageHelper.setString('user_phone', userPhone);
       }
-      if (fbUser.phoneNumber != null && fbUser.phoneNumber!.isNotEmpty) {
-        userPhone = fbUser.phoneNumber!;
+    } catch (_) {}
+    return InsForgeSession(
+      accessToken: token,
+      user: InsForgeUser(
+        id: fbUser.uid,
+        email: resolvedEmail,
+        phone: fbUser.phoneNumber,
+        name: resolvedName,
+      ),
+    );
+  }
+
+  static Future<InsForgeSession> _signInWithGoogleViaFirebaseOAuth() async {
+    final googleProvider = GoogleAuthProvider()
+      ..addScope('email')
+      ..addScope('profile')
+      ..setCustomParameters(const {'prompt': 'select_account'});
+
+    final UserCredential cred = kIsWeb
+        ? await _auth.signInWithPopup(googleProvider)
+        : await _auth.signInWithProvider(googleProvider);
+
+    final fbUser = cred.user;
+    if (fbUser == null) {
+      throw Exception('Google did not return a user session. Please try again.');
+    }
+    return _finalizeGoogleFirebaseSignIn(fbUser);
+  }
+
+  static Future<InsForgeSession> signInWithGoogle({bool isLogin = false}) async {
+    await ensureFirebaseReady();
+
+    try {
+      if (!kIsWeb && EnvConfig.googleWebClientId.isNotEmpty) {
+        await ensureGoogleSignInInitialized();
+        if (GoogleSignIn.instance.supportsAuthenticate()) {
+          final GoogleSignInAccount googleUser =
+              await GoogleSignIn.instance.authenticate();
+          final GoogleSignInAuthentication googleAuth =
+              googleUser.authentication;
+          final idToken = googleAuth.idToken;
+          if (idToken != null && idToken.trim().isNotEmpty) {
+            final credential = GoogleAuthProvider.credential(idToken: idToken);
+            final cred = await _auth.signInWithCredential(credential);
+            return _finalizeGoogleFirebaseSignIn(
+              cred.user!,
+              fallbackEmail: googleUser.email,
+              fallbackName: googleUser.displayName,
+            );
+          }
+        }
       }
-      try {
-        await LocalStorageHelper.setString('is_logged_in', 'true');
-        await LocalStorageHelper.setString('user_id', fbUser.uid);
-        if (resolvedEmail.isNotEmpty) await LocalStorageHelper.setString('user_email', resolvedEmail);
-        if (userFullName.isNotEmpty) await LocalStorageHelper.setString('user_full_name', userFullName);
-        if (userPhone.isNotEmpty) await LocalStorageHelper.setString('user_phone', userPhone);
-      } catch (_) {}
-      return InsForgeSession(
-        accessToken: token,
-        user: InsForgeUser(
-          id: fbUser.uid,
-          email: resolvedEmail,
-          phone: fbUser.phoneNumber,
-          name: resolvedName,
-        ),
-      );
     } on GoogleSignInException catch (e, st) {
+      // Android Credential Manager can throw CANCELED/UNKNOWN when Play App
+      // Signing SHA-1 or OEM Credential Manager rejects the native request.
+      // Record the diagnostic and seamlessly fall back to Firebase OAuth.
       CrashShieldService.instance.recordError(
         'google_signin:${e.code.name}',
         '${e.code.name}: ${e.description ?? e.toString()}',
         st,
       );
-      throw Exception(friendlyGoogleSignInError(e));
     } on FirebaseAuthException catch (e, st) {
       CrashShieldService.instance.recordError(
         'google_signin_firebase:${e.code}',
         e,
         st,
       );
+      throw Exception(friendlyGoogleSignInError(e));
+    } catch (e, st) {
+      CrashShieldService.instance.recordError('google_signin_native', e, st);
+    }
+
+    try {
+      return await _signInWithGoogleViaFirebaseOAuth();
+    } on FirebaseAuthException catch (e, st) {
+      CrashShieldService.instance.recordError(
+        'google_signin_oauth:${e.code}',
+        e,
+        st,
+      );
+      throw Exception(friendlyGoogleSignInError(e));
+    } catch (e, st) {
+      CrashShieldService.instance.recordError('google_signin_oauth', e, st);
       throw Exception(friendlyGoogleSignInError(e));
     }
   }

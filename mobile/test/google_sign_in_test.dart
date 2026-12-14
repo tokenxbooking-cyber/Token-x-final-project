@@ -61,20 +61,30 @@ void main() {
         code: 'account-exists-with-different-credential',
         message: 'Email exists',
       );
+      final oauthCanceled = FirebaseAuthException(
+        code: 'web-context-canceled',
+        message: 'Canceled by user',
+      );
+      final oauthNetwork = FirebaseAuthException(
+        code: 'network-request-failed',
+        message: 'Network unavailable',
+      );
 
       final msg1 = AuthService.friendlyGoogleSignInError(opNotAllowed);
       final msg2 = AuthService.friendlyGoogleSignInError(conflict);
+      final msg3 = AuthService.friendlyGoogleSignInError(oauthCanceled);
+      final msg4 = AuthService.friendlyGoogleSignInError(oauthNetwork);
 
       expect(msg1, contains('not enabled'));
       expect(msg2, contains('Email and Password'));
-      expect(
-        CrashShieldService.friendlyUserMessage(Exception(msg1), fallback: 'FALLBACK'),
-        msg1,
-      );
-      expect(
-        CrashShieldService.friendlyUserMessage(Exception(msg2), fallback: 'FALLBACK'),
-        msg2,
-      );
+      expect(msg3, contains('cancelled'));
+      expect(msg4, contains('internet connection'));
+      for (final msg in [msg1, msg2, msg3, msg4]) {
+        expect(
+          CrashShieldService.friendlyUserMessage(Exception(msg), fallback: 'FALLBACK'),
+          msg,
+        );
+      }
     });
   });
 }

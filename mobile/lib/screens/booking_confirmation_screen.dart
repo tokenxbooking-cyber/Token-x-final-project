@@ -36,8 +36,7 @@ class BookingConfirmationScreen extends StatefulWidget {
 }
 
 class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
-  // Only UPI is supported for MVP
-  final String _selectedPaymentMethod = 'upi';
+  final String _selectedPaymentMethod = 'razorpay';
   late String _selectedVisitAddress;
 
   @override
@@ -415,7 +414,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
             ),
             const SizedBox(height: 16),
 
-            // Payment Methods — UPI only for MVP
+            // Payment Method — Razorpay (Token-X)
             Text(
               'Payment Method',
               style: GoogleFonts.poppins(
@@ -447,17 +446,17 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                       color: const Color(0xFFE3F2FD),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: const Icon(Icons.qr_code_scanner, color: Color(0xFF0052CC), size: 28),
+                    child: const Icon(Icons.shield_outlined, color: Color(0xFF0052CC), size: 28),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('UPI Payment',
+                        Text('Razorpay Checkout · Token-X',
                             style: GoogleFonts.poppins(
                                 fontSize: 15, fontWeight: FontWeight.bold, color: const Color(0xFF1B1C1C))),
-                        Text('GPay · PhonePe · Paytm · Any UPI App',
+                        Text('UPI · GPay · PhonePe · Cards · Netbanking',
                             style: GoogleFonts.poppins(fontSize: 11, color: const Color(0xFF737685))),
                       ],
                     ),

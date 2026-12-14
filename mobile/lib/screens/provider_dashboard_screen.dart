@@ -28,9 +28,11 @@ import 'role_selection_screen.dart';
 import '../services/permissions_service.dart';
 import '../services/app_update_service.dart';
 import '../services/crash_shield_service.dart';
-import '../services/upi_payment_helper.dart';
+import '../services/razorpay_payment_service.dart';
 import '../services/working_hours_helper.dart';
+import '../widgets/provider_membership_card.dart';
 import '../widgets/working_shift_editor.dart';
+import 'provider_membership_details_screen.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Mock data for the dashboard (used in dev bypass mode)
@@ -78,11 +80,16 @@ class _ProviderDashboardScreenState
   bool _isQueueOpen = false;
   ProviderWorkType _workType = ProviderWorkType.queue;
 
-  bool get _isMembershipActive =>
-      isProviderMembershipActive || (_currentProvider?.isVerified ?? false);
+  bool get _isMembershipActive => isProviderMembershipActive;
 
   void _toggleQueueOpen(bool targetState) {
     if (targetState && !_isMembershipActive) {
+      if (_isQueueOpen) {
+        setState(() => _isQueueOpen = false);
+      }
+      if (_loadedProviderId != null) {
+        ProviderRepository().setOpenStatus(_loadedProviderId!, false);
+      }
       _showMembershipPaywallDialog();
       return;
     }
@@ -136,7 +143,7 @@ class _ProviderDashboardScreenState
     super.initState();
     _persistActiveSession();
     _selectedTab = widget.initialTab;
-    _isQueueOpen = isProviderMembershipPaid;
+    _isQueueOpen = isProviderMembershipActive;
     _pulseCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 900))
       ..repeat(reverse: true);
@@ -207,7 +214,7 @@ class _ProviderDashboardScreenState
         providerMembershipExpiryDate = exp;
 
         if (exp.isBefore(now)) {
-          // Subscription has ended!
+          // Subscription has ended — strictly lock storefront
           isProviderMembershipPaid = false;
           _isQueueOpen = false;
           await LocalStorageHelper.setString('provider_membership_paid', 'false');
@@ -215,6 +222,7 @@ class _ProviderDashboardScreenState
             await ProviderRepository().updateProvider(_loadedProviderId!, {
               'is_active': false,
               'is_open': false,
+              'is_verified': false,
             });
             await ProviderRepository().setOpenStatus(_loadedProviderId!, false);
             await NotificationService().notifySubscriptionEnded(
@@ -234,20 +242,23 @@ class _ProviderDashboardScreenState
               'valid_from': exp.subtract(const Duration(days: kProviderSubscriptionDurationDays)).toIso8601String(),
               'valid_until': exp.toIso8601String(),
               'status': 'ACTIVE',
-              'payment_method': 'TokenX Pay',
+              'payment_method': 'Razorpay (Token-X)',
               'transaction_ref': 'TXN-${now.millisecondsSinceEpoch}',
             });
             await LocalStorageHelper.setString(
                 'provider_membership_history', jsonEncode(providerMembershipHistory));
           }
-          final daysLeft = providerMembershipDaysRemaining;
-          if (daysLeft <= 3 && _loadedProviderId != null) {
-            await NotificationService().notifySubscriptionExpiring(
-              providerId: _loadedProviderId!,
-              daysLeft: daysLeft,
-              expiryDate: exp,
-            );
-          }
+        }
+      } else {
+        isProviderMembershipPaid = false;
+        _isQueueOpen = false;
+        if (_loadedProviderId != null) {
+          await ProviderRepository().updateProvider(_loadedProviderId!, {
+            'is_active': false,
+            'is_open': false,
+            'is_verified': false,
+          });
+          await ProviderRepository().setOpenStatus(_loadedProviderId!, false);
         }
       }
     } catch (_) {}
@@ -277,7 +288,7 @@ class _ProviderDashboardScreenState
       'valid_from': now.toIso8601String(),
       'valid_until': expiry.toIso8601String(),
       'status': 'ACTIVE',
-      'payment_method': paymentMethod ?? 'TokenX Pay',
+      'payment_method': paymentMethod ?? 'Razorpay (Token-X)',
       'transaction_ref': transactionRef ?? 'SUB-${now.millisecondsSinceEpoch}',
       if (promoCode != null) 'promo_code': promoCode,
     };
@@ -470,6 +481,13 @@ class _ProviderDashboardScreenState
           if (isToday) {
             pendingAmt += amt;
           }
+        }
+      }
+
+      if (!isProviderMembershipActive && _isQueueOpen) {
+        _isQueueOpen = false;
+        if (pid != kDevProviderId) {
+          unawaited(ProviderRepository().setOpenStatus(pid, false));
         }
       }
 
@@ -924,7 +942,7 @@ class _ProviderDashboardScreenState
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                msg.replaceFirst(RegExp(r'^[●✅▶🔒]\s*'), ''),
+                msg.replaceFirst(RegExp(r'^[●✅▶🔒⚠️]\s*', unicode: true), ''),
                 style: GoogleFonts.poppins(fontSize: 13, color: Colors.white),
               ),
             ),
@@ -1259,14 +1277,14 @@ class _ProviderDashboardScreenState
                           Column(
                             children: [
                               Switch(
-                                value: _isQueueOpen,
+                                value: _isMembershipActive && _isQueueOpen,
                                 activeColor: const Color(0xFF00E676),
                                 onChanged: (v) => _toggleQueueOpen(v),
                               ),
                               Text(
-                                _isQueueOpen ? 'Open' : 'Closed',
+                                (_isMembershipActive && _isQueueOpen) ? 'Open' : 'Closed',
                                 style: GoogleFonts.poppins(
-                                  color: _isQueueOpen
+                                  color: (_isMembershipActive && _isQueueOpen)
                                       ? const Color(0xFF00E676)
                                       : Colors.white54,
                                   fontSize: 11,
@@ -1658,12 +1676,16 @@ class _ProviderDashboardScreenState
               const SizedBox(width: 10),
               Expanded(
                 child: _actionBtn(
-                  _isQueueOpen ? 'Close' : 'Open',
-                  _isQueueOpen ? Icons.lock_outline : Icons.lock_open_outlined,
-                  _isQueueOpen
+                  (_isMembershipActive && _isQueueOpen) ? 'Close' : 'Open',
+                  (_isMembershipActive && _isQueueOpen)
+                      ? Icons.lock_outline
+                      : Icons.lock_open_outlined,
+                  (_isMembershipActive && _isQueueOpen)
                       ? const Color(0xFFBA1A1A)
-                      : const Color(0xFF059669),
-                  () => _toggleQueueOpen(!_isQueueOpen),
+                      : (_isMembershipActive
+                          ? const Color(0xFF059669)
+                          : const Color(0xFFDC2626)),
+                  () => _toggleQueueOpen(!(_isMembershipActive && _isQueueOpen)),
                 ),
               ),
             ],
@@ -3512,193 +3534,25 @@ class _ProviderDashboardScreenState
                 ]),
                 const SizedBox(height: 16),
                 _profileMenuSection('Financials', [
-                  if (_isMembershipActive) ...[
-                    Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                            color: const Color(0xFFFFD700).withValues(alpha: 0.4),
-                            width: 1.5),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFFFFD700).withValues(alpha: 0.15),
-                            blurRadius: 10,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(8),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFFFD700).withValues(alpha: 0.2),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: const Icon(Icons.workspace_premium,
-                                        color: Color(0xFFFFD700), size: 20),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text('TokenX Pro Partner',
-                                          style: GoogleFonts.poppins(
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.bold,
-                                              color: Colors.white)),
-                                      Text('Verified Membership',
-                                          style: GoogleFonts.poppins(
-                                              fontSize: 11,
-                                              color: const Color(0xFF00E676),
-                                              fontWeight: FontWeight.w600)),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: providerMembershipDaysRemaining > 0
-                                      ? const Color(0xFF00E676).withValues(alpha: 0.2)
-                                      : const Color(0xFFFF5252).withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                      color: providerMembershipDaysRemaining > 0
-                                          ? const Color(0xFF00E676)
-                                          : const Color(0xFFFF5252)),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                        providerMembershipDaysRemaining > 0
-                                            ? Icons.check_circle
-                                            : Icons.error_outline,
-                                        color: providerMembershipDaysRemaining > 0
-                                            ? const Color(0xFF00E676)
-                                            : const Color(0xFFFF5252),
-                                        size: 11),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                        providerMembershipDaysRemaining > 0
-                                            ? 'ACTIVE'
-                                            : 'EXPIRED',
-                                        style: GoogleFonts.poppins(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.bold,
-                                            color: providerMembershipDaysRemaining > 0
-                                                ? const Color(0xFF00E676)
-                                                : const Color(0xFFFF5252))),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Divider(
-                              color: Colors.white.withValues(alpha: 0.1),
-                              height: 1),
-                          const SizedBox(height: 10),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Valid Until',
-                                      style: GoogleFonts.poppins(
-                                          fontSize: 11, color: Colors.white60)),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    providerMembershipExpiryDate != null
-                                        ? '${providerMembershipExpiryDate!.day} ${_monthName(providerMembershipExpiryDate!.month)} ${providerMembershipExpiryDate!.year}'
-                                        : 'Active (30 Days)',
-                                    style: GoogleFonts.poppins(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: Colors.white),
-                                  ),
-                                ],
-                              ),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text('Days Remaining',
-                                      style: GoogleFonts.poppins(
-                                          fontSize: 11, color: Colors.white60)),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '$providerMembershipDaysRemaining Days',
-                                    style: GoogleFonts.poppins(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
-                                        color: providerMembershipDaysRemaining <= 5
-                                            ? const Color(0xFFFF9800)
-                                            : Colors.white),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed: () => _showSubscriptionDialog(),
-                                  style: OutlinedButton.styleFrom(
-                                    side: const BorderSide(color: Color(0xFFFFD700)),
-                                    foregroundColor: const Color(0xFFFFD700),
-                                    padding: const EdgeInsets.symmetric(vertical: 8),
-                                    shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(8)),
-                                  ),
-                                  child: Text('Manage / Renew (₹99/yr)',
-                                      style: GoogleFonts.poppins(
-                                          fontSize: 11, fontWeight: FontWeight.bold)),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              OutlinedButton.icon(
-                                onPressed: () => _showMembershipHistorySheet(),
-                                icon: const Icon(Icons.history, size: 14, color: Colors.white70),
-                                label: Text('History',
-                                    style: GoogleFonts.poppins(
-                                        fontSize: 11, color: Colors.white70)),
-                                style: OutlinedButton.styleFrom(
-                                  side: const BorderSide(color: Colors.white30),
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                  shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(8)),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
+                  ProviderMembershipCard(
+                    isActive: _isMembershipActive,
+                    planName: providerMembershipPlanName,
+                    annualFee: kProviderAnnualSubscriptionFee,
+                    expiryDate: providerMembershipExpiryDate,
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
                     ),
-                  ] else ...[
-                    _profileMenuItem(Icons.workspace_premium_outlined,
-                        'TokenX Provider Subscription (₹99/yr)',
-                        const Color(0xFF7C3AED), () {
-                      _showSubscriptionDialog();
-                    }),
-                  ],
+                    onTapCard: () => _openMembershipDetails(provider),
+                    onManageOrRenew: () {
+                      if (_isMembershipActive) {
+                        _showSubscriptionDialog();
+                      } else {
+                        _showMembershipPaywallDialog();
+                      }
+                    },
+                    onMore: () => _openMembershipDetails(provider),
+                  ),
                 ]),
                 const SizedBox(height: 16),
                 _profileMenuSection('Account', [
@@ -4422,8 +4276,8 @@ class _ProviderDashboardScreenState
                               Expanded(
                                 child: Text(
                                   providerMembershipExpiryDate != null
-                                      ? 'Your membership is active until ${providerMembershipExpiryDate!.day} ${_monthName(providerMembershipExpiryDate!.month)} ${providerMembershipExpiryDate!.year} ($providerMembershipDaysRemaining days remaining).'
-                                      : 'Your membership is active. Storefront is open and accepting bookings.',
+                                      ? 'Your annual membership is active until ${formatMembershipDateTime(providerMembershipExpiryDate!)}.'
+                                      : 'Your annual membership is active. Storefront is open and accepting bookings.',
                                   style: GoogleFonts.poppins(
                                       fontSize: 12, color: const Color(0xFF065F46)),
                                 ),
@@ -4605,7 +4459,7 @@ class _ProviderDashboardScreenState
                                 '100% of your service fee kept by you directly'),
                             const SizedBox(height: 8),
                             _subFeatureRow(Icons.circle,
-                                'Direct customer UPI & cash settlements'),
+                                'Direct customer service fee settlements at visit'),
                           ],
                         ),
                       ),
@@ -4625,7 +4479,7 @@ class _ProviderDashboardScreenState
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  'Pay annual subscription via TokenX Official Business Account',
+                                  'Pay annual subscription securely via Razorpay (Token-X)',
                                   style: GoogleFonts.poppins(
                                       fontSize: 12, color: const Color(0xFF1E40AF)),
                                 ),
@@ -4656,7 +4510,7 @@ class _ProviderDashboardScreenState
                                 ? 'Claim 1 Month Free Membership'
                                 : (_isMembershipActive
                                     ? 'Renew / Extend Membership (₹99/yr)'
-                                    : 'Pay ₹99/yr via UPI App'),
+                                    : 'Pay ₹99/yr via Razorpay'),
                             style: GoogleFonts.poppins(
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
@@ -4964,7 +4818,7 @@ class _ProviderDashboardScreenState
                             const SizedBox(height: 8),
                             _subFeatureRow(Icons.circle, '100% of your service fee kept directly by you'),
                             const SizedBox(height: 8),
-                            _subFeatureRow(Icons.circle, 'Direct customer UPI QR & cash settlements'),
+                            _subFeatureRow(Icons.circle, 'Direct customer service fee settlements at visit'),
                           ],
                         ),
                       ),
@@ -4983,7 +4837,7 @@ class _ProviderDashboardScreenState
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  'Pay annual subscription via TokenX Official Business Account',
+                                  'Pay annual subscription securely via Razorpay (Token-X)',
                                   style: GoogleFonts.poppins(
                                       fontSize: 12, color: const Color(0xFF1E40AF)),
                                 ),
@@ -5098,66 +4952,6 @@ class _ProviderDashboardScreenState
                 elevation: 0,
               ),
               child: Text(isExpired ? 'Renew ₹99' : 'Pay ₹99',
-                  style: GoogleFonts.poppins(
-                      fontSize: 11, fontWeight: FontWeight.bold)),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (providerMembershipDaysRemaining <= 5 && providerMembershipExpiryDate != null) {
-      return Container(
-        margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFFBEB),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFFDE68A)),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: const Color(0xFFD97706).withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.timer_outlined, color: Color(0xFFD97706), size: 20),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Membership Expiring in $providerMembershipDaysRemaining Days',
-                    style: GoogleFonts.poppins(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        color: const Color(0xFF92400E)),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Renews on ${providerMembershipExpiryDate!.day} ${_monthName(providerMembershipExpiryDate!.month)}. Tap to renew now.',
-                    style: GoogleFonts.poppins(
-                        fontSize: 11, color: const Color(0xFFB45309)),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            ElevatedButton(
-              onPressed: _showSubscriptionDialog,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFD97706),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8)),
-                elevation: 0,
-              ),
-              child: Text('Renew',
                   style: GoogleFonts.poppins(
                       fontSize: 11, fontWeight: FontWeight.bold)),
             ),
@@ -5364,10 +5158,15 @@ class _ProviderDashboardScreenState
 
   Future<void> _payProviderSubscription() async {
     final txnRef = 'SUB-${DateTime.now().millisecondsSinceEpoch}';
-    final outcome = await TokenXUpiService.payProviderSubscription(
-      context,
+    final outcome = await RazorpayPaymentService.payProviderSubscription(
       amount: kProviderAnnualSubscriptionFee,
       transactionRef: txnRef,
+      providerId: _loadedProviderId,
+      prefillName: _currentProvider?.businessName ??
+          (userFullName.isNotEmpty ? userFullName : null),
+      prefillEmail: userEmail.isNotEmpty ? userEmail : null,
+      prefillContact: _currentProvider?.phone ??
+          (userPhone.isNotEmpty ? userPhone : null),
     );
     if (!outcome.succeeded) {
       if (outcome.message != null) {
@@ -5384,361 +5183,36 @@ class _ProviderDashboardScreenState
     if (mounted) _showSubscriptionSuccessDialog(providerMembershipExpiryDate!);
   }
 
-  void _showMembershipHistorySheet() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return Container(
-          height: MediaQuery.of(ctx).size.height * 0.78,
-          decoration: const BoxDecoration(
-            color: Color(0xFFFBF9F8),
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: Column(
-            children: [
-              // Header Drag Handle
-              Container(
-                margin: const EdgeInsets.only(top: 12, bottom: 8),
-                width: 44,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey[300],
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              // Header Title
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFD700).withValues(alpha: 0.15),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.workspace_premium,
-                              color: Color(0xFFD97706), size: 22),
-                        ),
-                        const SizedBox(width: 10),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Membership & Invoices',
-                              style: GoogleFonts.poppins(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: const Color(0xFF1B1C1C)),
-                            ),
-                            Text(
-                              'Calculated for 30 days from activation',
-                              style: GoogleFonts.poppins(
-                                  fontSize: 11, color: const Color(0xFF737685)),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close, color: Color(0xFF737685)),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1, color: Color(0xFFE5E7EB)),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    // Active Status Hero Card
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(16),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.12),
-                            blurRadius: 10,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                children: [
-                                  const Icon(Icons.verified,
-                                      color: Color(0xFFFFD700), size: 18),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    providerMembershipPlanName,
-                                    style: GoogleFonts.poppins(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 15,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: isProviderMembershipActive
-                                      ? const Color(0xFF00E676).withValues(alpha: 0.2)
-                                      : const Color(0xFFFF5252).withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: isProviderMembershipActive
-                                        ? const Color(0xFF00E676)
-                                        : const Color(0xFFFF5252),
-                                  ),
-                                ),
-                                child: Text(
-                                  isProviderMembershipActive ? 'ACTIVE' : 'EXPIRED',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: isProviderMembershipActive
-                                        ? const Color(0xFF00E676)
-                                        : const Color(0xFFFF5252),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          Divider(color: Colors.white.withValues(alpha: 0.1), height: 1),
-                          const SizedBox(height: 12),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Valid Until',
-                                      style: GoogleFonts.poppins(
-                                          fontSize: 11, color: Colors.white60)),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    providerMembershipExpiryDate != null
-                                        ? '${providerMembershipExpiryDate!.day} ${_monthName(providerMembershipExpiryDate!.month)} ${providerMembershipExpiryDate!.year}'
-                                        : 'Not Active',
-                                    style: GoogleFonts.poppins(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: Colors.white),
-                                  ),
-                                ],
-                              ),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text('Days Remaining',
-                                      style: GoogleFonts.poppins(
-                                          fontSize: 11, color: Colors.white60)),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '$providerMembershipDaysRemaining Days',
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.bold,
-                                      color: isProviderMembershipActive
-                                          ? const Color(0xFFFFD700)
-                                          : const Color(0xFFFF5252),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              const Icon(Icons.account_balance_wallet_outlined,
-                                  size: 13, color: Colors.white60),
-                              const SizedBox(width: 5),
-                              Text(
-                                'TokenX Verified Merchant Account',
-                                style: GoogleFonts.poppins(
-                                    fontSize: 11, color: Colors.white70),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    Text(
-                      'Activation & Payment History',
-                      style: GoogleFonts.poppins(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: const Color(0xFF1B1C1C)),
-                    ),
-                    const SizedBox(height: 10),
-                    if (providerMembershipHistory.isEmpty)
-                      Container(
-                        padding: const EdgeInsets.all(24),
-                        alignment: Alignment.center,
-                        child: Column(
-                          children: [
-                            const Icon(Icons.receipt_long_outlined,
-                                size: 36, color: Color(0xFF9E9E9E)),
-                            const SizedBox(height: 8),
-                            Text(
-                              'No membership transactions recorded yet.',
-                              style: GoogleFonts.poppins(
-                                  fontSize: 12, color: const Color(0xFF737685)),
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      ...providerMembershipHistory.map((h) {
-                        final amt = (h['amount'] as num?)?.toDouble() ??
-                            kProviderAnnualSubscriptionFee;
-                        final status = h['status']?.toString() ?? 'ACTIVE';
-                        final purchasedAtStr = h['purchased_at']?.toString();
-                        DateTime? pDate = purchasedAtStr != null ? DateTime.tryParse(purchasedAtStr) : null;
-                        final validUntilStr = h['valid_until']?.toString();
-                        DateTime? vDate = validUntilStr != null ? DateTime.tryParse(validUntilStr) : null;
-
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFFE5E7EB)),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    h['plan']?.toString() ?? 'TokenX Pro Partner',
-                                    style: GoogleFonts.poppins(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold,
-                                        color: const Color(0xFF1B1C1C)),
-                                  ),
-                                  Text(
-                                    amt == 0 ? 'FREE (Promo)' : '₹${amt.toInt()}',
-                                    style: GoogleFonts.poppins(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold,
-                                        color: const Color(0xFF0052CC)),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    pDate != null
-                                        ? 'Activated: ${pDate.day} ${_monthName(pDate.month)} ${pDate.year}'
-                                        : 'Activated Today',
-                                    style: GoogleFonts.poppins(
-                                        fontSize: 11, color: const Color(0xFF737685)),
-                                  ),
-                                  Text(
-                                    vDate != null
-                                        ? 'Valid to: ${vDate.day} ${_monthName(vDate.month)} ${vDate.year}'
-                                        : '1 Year Validity',
-                                    style: GoogleFonts.poppins(
-                                        fontSize: 11, color: const Color(0xFF059669)),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    'Ref: ${h['transaction_ref'] ?? h['id'] ?? ''}',
-                                    style: GoogleFonts.poppins(
-                                        fontSize: 10, color: const Color(0xFF9CA3AF)),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: status == 'ACTIVE'
-                                          ? const Color(0xFFECFDF5)
-                                          : const Color(0xFFF3F4F6),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      status,
-                                      style: GoogleFonts.poppins(
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.bold,
-                                        color: status == 'ACTIVE'
-                                            ? const Color(0xFF059669)
-                                            : const Color(0xFF6B7280),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                  ],
-                ),
-              ),
-              // Action Bottom Button
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _showSubscriptionDialog();
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF001F5C),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
-                    ),
-                    child: Text(
-                      'Manage / Renew Membership (₹99/yr)',
-                      style: GoogleFonts.poppins(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+  Future<void> _openMembershipDetails(ProviderModel provider) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ProviderMembershipDetailsScreen(
+          providerId: _loadedProviderId ?? provider.id,
+          businessName: provider.businessName,
+          prefillEmail: userEmail.isNotEmpty ? userEmail : null,
+          prefillPhone: provider.phone.isNotEmpty ? provider.phone : userPhone,
+          onMembershipUpdated: () {
+            if (isProviderMembershipActive) {
+              _isQueueOpen = true;
+            }
+            if (mounted) {
+              setState(() {});
+              ref.invalidate(providerProfileProvider);
+              _fetchDashboardData(provider.id);
+            }
+          },
+        ),
+      ),
     );
+    if (mounted) {
+      if (isProviderMembershipActive) {
+        _isQueueOpen = true;
+      } else {
+        _isQueueOpen = false;
+      }
+      setState(() {});
+    }
   }
 
   void _showLogoutDialog() {

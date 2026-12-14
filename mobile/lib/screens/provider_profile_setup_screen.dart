@@ -18,7 +18,7 @@ import '../services/image_upload_service.dart';
 import '../services/local_storage_helper.dart';
 import '../services/location_service.dart';
 import '../services/crash_shield_service.dart';
-import '../services/upi_payment_helper.dart';
+import '../services/razorpay_payment_service.dart';
 import '../services/working_hours_helper.dart';
 import '../widgets/location_guard_dialog.dart';
 import '../widgets/add_service_sheet.dart';
@@ -952,7 +952,7 @@ class _ProviderProfileSetupScreenState
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
-                        'Pay via TokenX Verified Business Account\n100% of customer service fees are paid directly to you.',
+                        'Pay securely via Razorpay (Token-X)\n100% of customer service fees are paid directly to you.',
                         style: GoogleFonts.poppins(fontSize: 11, color: const Color(0xFF1E40AF)),
                       ),
                     ),
@@ -1047,8 +1047,7 @@ class _ProviderProfileSetupScreenState
     final expiry = now.add(const Duration(days: kProviderSubscriptionDurationDays));
     final txnRef = 'SUB-${now.millisecondsSinceEpoch}';
 
-    final outcome = await TokenXUpiService.payProviderSubscription(
-      context,
+    final outcome = await RazorpayPaymentService.payProviderSubscription(
       amount: kProviderAnnualSubscriptionFee,
       transactionRef: txnRef,
       prefillName: _nameCtrl.text.trim().isNotEmpty ? _nameCtrl.text.trim() : null,

@@ -1,26 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:flutter_upi_india/flutter_upi_india.dart';
 
 import 'live_queue_tracking_screen.dart';
 import '../globals.dart';
-import '../services/insforge_repository.dart';
 import '../services/auth_service.dart';
 import '../services/crash_shield_service.dart';
 import '../services/env_config.dart';
+import '../services/insforge_repository.dart';
 import '../services/razorpay_payment_service.dart';
-import '../services/upi_payment_helper.dart';
 
-// ─────────────────────────────────────────────────────────────────────────────
-// TOKEN-X VERIFIED UPI INTENT PAYMENT FLOW
-//
-// 1. Queries and detects all installed UPI apps on the phone (GPay, PhonePe, Paytm, BHIM, etc.).
-// 2. Displays their real native app icons and names.
-// 3. Launches UPI intent directly to the chosen app for ₹20 TokenX fee.
-// 4. Automatically verifies the returned transaction status (success / submitted).
-// 5. Issues token automatically upon verified payment without any manual "I've paid" button.
-// ─────────────────────────────────────────────────────────────────────────────
-
+/// Token-X Razorpay-only Payment Checkout Screen.
+/// Processes customer booking token payments strictly through Razorpay
+/// (which supports UPI, GPay, PhonePe, Paytm, Cards, Wallets & Netbanking).
 class PaymentScreen extends StatefulWidget {
   final double baseFee;
   final double payableAmount;
@@ -39,7 +30,7 @@ class PaymentScreen extends StatefulWidget {
     this.providerId = '',
     this.providerName = '',
     this.serviceName = 'Consultation',
-    this.paymentMethod = 'upi',
+    this.paymentMethod = 'razorpay',
     this.bookingAddress,
     this.queueDate,
     this.bookingTime,
@@ -50,21 +41,13 @@ class PaymentScreen extends StatefulWidget {
 }
 
 class _PaymentScreenState extends State<PaymentScreen> {
-  bool _isLoadingApps = true;
   bool _isProcessing = false;
-  List<ApplicationMeta> _installedApps = [];
   String? _statusMessage;
   bool _isError = false;
 
   bool get _hasRazorpayEnabled =>
       RazorpayPaymentService.isConfigured ||
       EnvConfig.razorpayFunctionsBaseUrl.trim().isNotEmpty;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadInstalledUpiApps();
-  }
 
   Future<void> _payWithRazorpay() async {
     if (_isProcessing) return;
@@ -79,8 +62,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
       amountInRupees: widget.payableAmount,
       description: 'Token-X Booking: ${widget.serviceName}',
       paymentType: RazorpayPaymentType.bookingToken,
-      providerId: widget.providerId.isNotEmpty ? widget.providerId : kDevProviderId,
-      userId: kDevelopmentAuthBypass ? kDevCustomerId : AuthService.currentUser?.id,
+      providerId:
+          widget.providerId.isNotEmpty ? widget.providerId : kDevProviderId,
+      userId: kDevelopmentAuthBypass
+          ? kDevCustomerId
+          : AuthService.currentUser?.id,
     );
 
     if (!mounted) return;
@@ -91,7 +77,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
       });
       await _completeBookingAfterVerifiedPayment(
         paymentReference: outcome.paymentId,
-        paymentLabel: 'Razorpay',
       );
       return;
     }
@@ -103,89 +88,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
     });
   }
 
-  Future<void> _loadInstalledUpiApps() async {
-    setState(() {
-      _isLoadingApps = true;
-      _statusMessage = null;
-    });
-
-    try {
-      final apps = await TokenXUpiService.loadInstalledUpiApps();
-      if (!mounted) return;
-      setState(() {
-        _installedApps = apps;
-        _isLoadingApps = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _installedApps = [];
-        _isLoadingApps = false;
-        _statusMessage = CrashShieldService.instance.reportAndFormat(
-          'upi_detect_apps',
-          e,
-          fallback: 'Could not check installed UPI apps right now. Please tap Re-check below.',
-        );
-        _isError = true;
-      });
-    }
-  }
-
-  Future<void> _payWithApp(ApplicationMeta appMeta) async {
-    if (_isProcessing) return;
-
-    setState(() {
-      _isProcessing = true;
-      _statusMessage = 'Opening ${appMeta.upiApplication.getAppName()}...';
-      _isError = false;
-    });
-
-    try {
-      final txnRef = 'TXN${DateTime.now().millisecondsSinceEpoch}';
-      final response = await TokenXUpiService.initiateMerchantTransaction(
-        app: appMeta.upiApplication,
-        transactionRef: txnRef,
-        amount: widget.payableAmount,
-        transactionNote: 'TokenX Token: ${widget.serviceName}',
-      );
-
-      final status = response.status;
-
-      if (TokenXUpiService.isTransactionSuccessful(status)) {
-        // Payment verified by UPI app intent response
-        setState(() {
-          _statusMessage = 'Payment verified! Generating your token...';
-          _isError = false;
-        });
-        await _completeBookingAfterVerifiedPayment(
-          paymentReference: response.txnId,
-          paymentLabel: 'UPI',
-        );
-      } else {
-        if (!mounted) return;
-        setState(() {
-          _isProcessing = false;
-          _statusMessage = TokenXUpiService.friendlyPaymentStatusMessage(status);
-          _isError = true;
-        });
-      }
-    } catch (e, st) {
-      CrashShieldService.instance.recordError('upi_booking_payment', e, st);
-      if (!mounted) return;
-      setState(() {
-        _isProcessing = false;
-        _statusMessage = TokenXUpiService.friendlyPaymentError(
-          e,
-          fallback: 'Payment failed. Please try again.',
-        );
-        _isError = true;
-      });
-    }
-  }
-
   Future<void> _completeBookingAfterVerifiedPayment({
     String? paymentReference,
-    String paymentLabel = 'UPI',
   }) async {
     try {
       final repo = BookingRepository();
@@ -194,15 +98,17 @@ class _PaymentScreenState extends State<PaymentScreen> {
           : (AuthService.currentUser?.id ?? kDevCustomerId);
 
       final txnIdNote = (paymentReference != null && paymentReference.isNotEmpty)
-          ? ' | $paymentLabel Txn: $paymentReference'
+          ? ' | Razorpay Txn: $paymentReference'
           : '';
-      final slotNote = (widget.bookingTime != null && widget.bookingTime!.trim().isNotEmpty)
-          ? ' | Slot: ${widget.bookingTime!.trim()}'
-          : '';
+      final slotNote =
+          (widget.bookingTime != null && widget.bookingTime!.trim().isNotEmpty)
+              ? ' | Slot: ${widget.bookingTime!.trim()}'
+              : '';
       final extraNote = '$slotNote$txnIdNote';
 
       final booking = await repo.createBooking(
-        providerId: widget.providerId.isNotEmpty ? widget.providerId : kDevProviderId,
+        providerId:
+            widget.providerId.isNotEmpty ? widget.providerId : kDevProviderId,
         customerId: customerId,
         service: widget.serviceName,
         amountPaid: widget.payableAmount,
@@ -218,7 +124,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
       final bookingId = booking['id'] as String? ?? '';
       final tokenNumber = booking['token_number'] as int? ?? 0;
       final tokenDisplay = booking['token_display'] as String? ?? '';
-      final providerId = booking['provider_id'] as String? ?? widget.providerId;
+      final providerId =
+          booking['provider_id'] as String? ?? widget.providerId;
 
       await Future.delayed(const Duration(milliseconds: 500));
 
@@ -261,7 +168,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
           onPressed: _isProcessing ? null : () => Navigator.pop(context),
         ),
         title: Text(
-          'UPI Payment',
+          'Payment',
           style: GoogleFonts.poppins(
             color: Colors.white,
             fontSize: 20,
@@ -307,18 +214,18 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   const Divider(color: Colors.white24),
                   const SizedBox(height: 10),
                   _splitRow(
-                    '₹${widget.payableAmount.toStringAsFixed(2)} → TokenX',
-                    'Pay via installed UPI app to reserve queue token',
+                    '₹${widget.payableAmount.toStringAsFixed(2)} → Token-X',
+                    'Pay online via Razorpay (UPI, Cards, Netbanking) to reserve your token',
                     Icons.confirmation_number_outlined,
                     const Color(0xFFFFC107),
                   ),
                   const SizedBox(height: 8),
                   _splitRow(
                     widget.baseFee > 0
-                        ? '₹${widget.baseFee.toStringAsFixed(0)} → Pay directly to Provider'
-                        : 'Service fee → Pay directly to Provider',
-                    'Scan provider QR / UPI at visit or after service completion',
-                    Icons.qr_code_2_outlined,
+                        ? '₹${widget.baseFee.toStringAsFixed(0)} → Pay at Visit'
+                        : 'Service fee → Pay directly at visit',
+                    'Settle provider service fee directly at visit or completion',
+                    Icons.storefront_outlined,
                     const Color(0xFF4CAF50),
                   ),
                 ],
@@ -329,7 +236,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
             // ── Razorpay Gateway Checkout Card (Token-X) ─────────────────
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
@@ -361,7 +268,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                         child: const Icon(
                           Icons.shield_outlined,
                           color: Color(0xFF0052CC),
-                          size: 22,
+                          size: 24,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -372,13 +279,13 @@ class _PaymentScreenState extends State<PaymentScreen> {
                             Text(
                               'Razorpay Checkout · Token-X',
                               style: GoogleFonts.poppins(
-                                fontSize: 14.5,
+                                fontSize: 15,
                                 fontWeight: FontWeight.w700,
                                 color: const Color(0xFF1B1C1C),
                               ),
                             ),
                             Text(
-                              'Verified UPI, GPay, PhonePe, Cards & Netbanking',
+                              'UPI, GPay, PhonePe, Cards, Wallets & Netbanking',
                               style: GoogleFonts.poppins(
                                 fontSize: 11.5,
                                 color: const Color(0xFF737685),
@@ -389,19 +296,30 @@ class _PaymentScreenState extends State<PaymentScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
-                    height: 46,
+                    height: 48,
                     child: ElevatedButton.icon(
                       onPressed: _isProcessing ? null : _payWithRazorpay,
-                      icon: const Icon(Icons.lock_outline, size: 18, color: Colors.white),
+                      icon: _isProcessing
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.lock_outline,
+                              size: 18,
+                              color: Colors.white,
+                            ),
                       label: Text(
-                        _hasRazorpayEnabled
-                            ? 'Pay ₹${widget.payableAmount.toStringAsFixed(0)} via Razorpay (Token-X)'
-                            : 'Pay ₹${widget.payableAmount.toStringAsFixed(0)} via Razorpay (Awaiting Key ID)',
+                        'Pay ₹${widget.payableAmount.toStringAsFixed(0)} via Razorpay (Token-X)',
                         style: GoogleFonts.poppins(
-                          fontSize: 13.5,
+                          fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: Colors.white,
                         ),
@@ -417,25 +335,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
                     ),
                   ),
                 ],
-              ),
-            ),
-            const SizedBox(height: 22),
-
-            // ── Section Title ─────────────────────────────────────────────
-            Text(
-              'Or Select Installed UPI App to Pay',
-              style: GoogleFonts.poppins(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF1B1C1C),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Token is allocated only after payment is verified by your UPI app',
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                color: const Color(0xFF737685),
               ),
             ),
             const SizedBox(height: 16),
@@ -493,155 +392,6 @@ class _PaymentScreenState extends State<PaymentScreen> {
               const SizedBox(height: 16),
             ],
 
-            // ── Installed UPI Apps List ───────────────────────────────────
-            if (_isLoadingApps)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 40),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFE4E2E1)),
-                ),
-                child: Column(
-                  children: [
-                    const SizedBox(
-                      width: 28,
-                      height: 28,
-                      child: CircularProgressIndicator(strokeWidth: 2.5),
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'Detecting installed UPI apps on your phone...',
-                      style: GoogleFonts.poppins(
-                        fontSize: 13,
-                        color: const Color(0xFF737685),
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else if (_installedApps.isEmpty)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFE4E2E1)),
-                ),
-                child: Column(
-                  children: [
-                    const Icon(Icons.account_balance_wallet_outlined,
-                        size: 48, color: Color(0xFF737685)),
-                    const SizedBox(height: 12),
-                    Text(
-                      'No UPI Apps Found',
-                      style: GoogleFonts.poppins(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: const Color(0xFF1B1C1C),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Please install Google Pay, PhonePe, Paytm, or BHIM on this phone to proceed with token booking.',
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.poppins(
-                        fontSize: 12.5,
-                        color: const Color(0xFF737685),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    OutlinedButton.icon(
-                      onPressed: _loadInstalledUpiApps,
-                      icon: const Icon(Icons.refresh, size: 18),
-                      label: const Text('Re-check Installed Apps'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFF0052CC),
-                        side: const BorderSide(color: Color(0xFF0052CC)),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else
-              Container(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFE4E2E1)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.03),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: _installedApps.length,
-                  separatorBuilder: (_, __) =>
-                      const Divider(height: 1, color: Color(0xFFF0EDED)),
-                  itemBuilder: (context, index) {
-                    final appMeta = _installedApps[index];
-                    final appName = appMeta.upiApplication.getAppName();
-
-                    return ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 8),
-                      leading: Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF8F9FA),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFFE4E2E1)),
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(11),
-                          child: appMeta.iconImage(48),
-                        ),
-                      ),
-                      title: Text(
-                        appName,
-                        style: GoogleFonts.poppins(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF1B1C1C),
-                        ),
-                      ),
-                      subtitle: Text(
-                        'Tap to pay ₹${widget.payableAmount.toStringAsFixed(0)} & verify',
-                        style: GoogleFonts.poppins(
-                          fontSize: 11.5,
-                          color: const Color(0xFF737685),
-                        ),
-                      ),
-                      trailing: _isProcessing
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(
-                              Icons.arrow_forward_ios_rounded,
-                              size: 16,
-                              color: Color(0xFF0052CC),
-                            ),
-                      onTap: _isProcessing ? null : () => _payWithApp(appMeta),
-                    );
-                  },
-                ),
-              ),
-
-            const SizedBox(height: 24),
-
             // ── Verified payment security footer ──────────────────────────
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -650,7 +400,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                     size: 15, color: Color(0xFF059669)),
                 const SizedBox(width: 6),
                 Text(
-                  'Verified UPI Intent Transaction by TokenX',
+                  'Secured by Razorpay Checkout · Token-X',
                   style: GoogleFonts.poppins(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w500,

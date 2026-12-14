@@ -10,7 +10,7 @@ import '../services/auth_service.dart';
 import '../services/local_storage_helper.dart';
 import '../services/notification_service.dart';
 import '../services/crash_shield_service.dart';
-import '../services/upi_payment_helper.dart';
+import '../services/razorpay_payment_service.dart';
 
 /// Provider-side Queue Management Screen.
 /// Reads the live queue from InsForge bookings table, updates via polling.
@@ -34,7 +34,13 @@ class _IndividualQueueManagementScreenState
   bool _isQueueOpen = false;
 
   void _toggleQueueOpen(bool targetState) {
-    if (targetState && !isProviderMembershipPaid) {
+    if (targetState && !isProviderMembershipActive) {
+      if (_isQueueOpen) {
+        setState(() => _isQueueOpen = false);
+      }
+      if (_providerId != null) {
+        ProviderRepository().setOpenStatus(_providerId!, false);
+      }
       _showMembershipPaywallDialog();
       return;
     }
@@ -264,7 +270,7 @@ class _IndividualQueueManagementScreenState
                 }
               },
               icon: Icon(isPromoApplied ? Icons.card_giftcard : Icons.payment, size: 16, color: Colors.white),
-              label: Text(isPromoApplied ? 'Claim 1 Month Free' : 'Pay ₹99/yr via UPI',
+              label: Text(isPromoApplied ? 'Claim 1 Month Free' : 'Pay ₹99/yr via Razorpay',
                   style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: isPromoApplied ? const Color(0xFF059669) : const Color(0xFF001F5C),
@@ -323,10 +329,13 @@ class _IndividualQueueManagementScreenState
       }
     }
 
-    final outcome = await TokenXUpiService.payProviderSubscription(
-      context,
+    final outcome = await RazorpayPaymentService.payProviderSubscription(
       amount: kProviderAnnualSubscriptionFee,
       transactionRef: txnRef,
+      providerId: _providerId,
+      prefillName: userFullName.isNotEmpty ? userFullName : null,
+      prefillEmail: userEmail.isNotEmpty ? userEmail : null,
+      prefillContact: userPhone.isNotEmpty ? userPhone : null,
     );
     if (!outcome.succeeded) {
       if (outcome.message != null) {
@@ -336,11 +345,7 @@ class _IndividualQueueManagementScreenState
     }
 
     finalizeActivation(outcome.paymentMethod, outcome.transactionRef);
-    _snack(
-      outcome.usedFallback
-          ? '● Provider Membership Activated (₹99/yr verified)! Store is OPEN.'
-          : '● Provider Membership Active! Store & Queue are now OPEN & LIVE.',
-    );
+    _snack('● Provider Membership Active! Store & Queue are now OPEN & LIVE.');
   }
 
   Widget _buildMembershipBanner() {
@@ -704,7 +709,7 @@ class _IndividualQueueManagementScreenState
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                msg.replaceFirst(RegExp(r'^[●✅]\s*'), ''),
+                msg.replaceFirst(RegExp(r'^[●✅▶🔒⚠️]\s*', unicode: true), ''),
                 style: GoogleFonts.poppins(fontSize: 13, color: Colors.white),
               ),
             ),
@@ -762,11 +767,11 @@ class _IndividualQueueManagementScreenState
           Row(
             children: [
               Text(
-                _isQueueOpen ? 'Open' : 'Closed',
+                (isProviderMembershipActive && _isQueueOpen) ? 'Open' : 'Closed',
                 style: GoogleFonts.poppins(color: Colors.white70, fontSize: 12),
               ),
               Switch(
-                value: _isQueueOpen,
+                value: isProviderMembershipActive && _isQueueOpen,
                 activeColor: const Color(0xFF47A1FF),
                 onChanged: (v) => _toggleQueueOpen(v),
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -786,7 +791,7 @@ class _IndividualQueueManagementScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (!isProviderMembershipPaid) _buildMembershipBanner(),
+                    if (!isProviderMembershipActive) _buildMembershipBanner(),
                     // ── Now Serving Hero ──
                     _buildNowServingHero().animate().fadeIn(duration: 350.ms),
                     const SizedBox(height: 16),

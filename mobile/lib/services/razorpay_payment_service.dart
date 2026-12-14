@@ -41,6 +41,20 @@ class RazorpayCheckoutOutcome {
   bool get isPaid => status == RazorpayOutcomeStatus.paid;
 }
 
+class SubscriptionPaymentOutcome {
+  final bool succeeded;
+  final String paymentMethod;
+  final String transactionRef;
+  final String? message;
+
+  const SubscriptionPaymentOutcome({
+    required this.succeeded,
+    required this.paymentMethod,
+    required this.transactionRef,
+    this.message,
+  });
+}
+
 class _RazorpayOrderResponse {
   final String? orderId;
   final String? keyId;
@@ -139,6 +153,58 @@ class RazorpayPaymentService {
       );
     }
     return 'Payment failed. Please try again.';
+  }
+
+  /// Sanitizes arbitrary payment plugin or network errors into consumer-safe text.
+  static String friendlyPaymentError(
+    Object error, {
+    String fallback = 'Payment failed. Please try again.',
+  }) {
+    return CrashShieldService.instance.reportAndFormat(
+      'razorpay_payment',
+      error,
+      fallback: fallback,
+    );
+  }
+
+  /// Runs the ₹99/yr Provider Annual Membership flow strictly through Razorpay.
+  static Future<SubscriptionPaymentOutcome> payProviderSubscription({
+    required double amount,
+    required String transactionRef,
+    String? prefillName,
+    String? prefillEmail,
+    String? prefillContact,
+    String? providerId,
+    String? userId,
+  }) async {
+    final outcome = await startCheckout(
+      amountInRupees: amount,
+      description: 'Token-X Provider Annual Plan (₹${amount.toStringAsFixed(0)}/yr)',
+      paymentType: RazorpayPaymentType.providerSubscription,
+      providerId: providerId,
+      userId: userId,
+      prefillName: prefillName,
+      prefillEmail: prefillEmail,
+      prefillContact: prefillContact,
+    );
+
+    if (outcome.isPaid) {
+      return SubscriptionPaymentOutcome(
+        succeeded: true,
+        paymentMethod: 'Razorpay (Token-X)',
+        transactionRef: (outcome.paymentId != null && outcome.paymentId!.isNotEmpty)
+            ? outcome.paymentId!
+            : transactionRef,
+        message: outcome.message,
+      );
+    }
+
+    return SubscriptionPaymentOutcome(
+      succeeded: false,
+      paymentMethod: 'Razorpay (Token-X)',
+      transactionRef: transactionRef,
+      message: outcome.message,
+    );
   }
 
   static Map<String, String> _edgeHeaders() {
@@ -255,7 +321,7 @@ class RazorpayPaymentService {
       return const RazorpayCheckoutOutcome(
         status: RazorpayOutcomeStatus.unconfigured,
         message:
-            'Razorpay key is not configured yet. Please add RAZORPAY_KEY_ID or use an installed UPI app below.',
+            'Razorpay checkout is currently unavailable on this build. Please update the app or contact support.',
       );
     }
 

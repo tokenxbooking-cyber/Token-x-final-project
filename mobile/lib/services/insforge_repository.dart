@@ -872,8 +872,8 @@ class BookingRepository {
         .substring(0, 10); // YYYY-MM-DD
     final cleanAddr = bookingAddress?.trim() ?? '';
     final notesStr = cleanAddr.isNotEmpty
-        ? 'Address: $cleanAddr | Paid ₹${amountPaid.toStringAsFixed(0)} via UPI'
-        : 'Paid ₹${amountPaid.toStringAsFixed(0)} via UPI';
+        ? 'Address: $cleanAddr | Paid ₹${amountPaid.toStringAsFixed(0)} via Razorpay'
+        : 'Paid ₹${amountPaid.toStringAsFixed(0)} via Razorpay';
 
     // 1. Ensure customer profile stub exists in profiles table so FK constraint never fails
     try {
@@ -1029,7 +1029,7 @@ class BookingRepository {
       'service': service,
       'fee_paid': amountPaid,
       'status': 'upcoming',
-      'notes': notes ?? 'Paid via UPI',
+      'notes': notes ?? 'Paid via Razorpay',
     };
 
     _triggerBookingNotifications(

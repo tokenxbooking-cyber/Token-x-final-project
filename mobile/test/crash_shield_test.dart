@@ -1,11 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_upi_india/flutter_upi_india.dart';
 import 'package:mobile/services/crash_shield_service.dart';
 import 'package:mobile/services/local_backup_service.dart';
 import 'package:mobile/services/local_storage_helper.dart';
-import 'package:mobile/services/upi_payment_helper.dart';
+import 'package:mobile/services/razorpay_payment_service.dart';
 import 'package:mobile/widgets/consumer_safe_fallback.dart';
 
 void main() {
@@ -201,32 +200,18 @@ void main() {
       );
     });
 
-    test('TokenXUpiService maps UpiTransactionStatus cleanly without NPCI or enum leaks', () {
-      final failureMsg = TokenXUpiService.friendlyPaymentStatusMessage(
-        UpiTransactionStatus.failure,
+    test('RazorpayPaymentService sanitizes runtime payment errors cleanly without system leaks', () {
+      final failureMsg = RazorpayPaymentService.friendlyPaymentError(
+        Exception('system.failure.payment'),
       );
       expect(failureMsg, 'Payment failed. Please try again.');
-      expect(failureMsg, isNot(contains('NPCI')));
-      expect(failureMsg, isNot(contains('UpiTransactionStatus')));
+      expect(failureMsg, isNot(contains('system.failure')));
 
       expect(
-        TokenXUpiService.friendlyPaymentStatusMessage(
-          null,
-          label: 'Membership payment',
+        RazorpayPaymentService.friendlyFailureMessage(
+          rawMessage: 'BAD_REQUEST_ERROR: Razorpay checkout dismissed by user',
         ),
-        'Membership payment cancelled. Please try again.',
-      );
-      expect(
-        TokenXUpiService.isTransactionSuccessful(UpiTransactionStatus.success),
-        isTrue,
-      );
-      expect(
-        TokenXUpiService.isTransactionSuccessful(UpiTransactionStatus.submitted),
-        isTrue,
-      );
-      expect(
-        TokenXUpiService.isTransactionSuccessful(UpiTransactionStatus.failure),
-        isFalse,
+        'Payment cancelled. Please try again.',
       );
     });
   });
