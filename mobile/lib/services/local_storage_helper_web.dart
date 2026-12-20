@@ -23,4 +23,15 @@ class LocalStorageHelper {
       html.window.localStorage.remove(key);
     } catch (_) {}
   }
+
+  static Future<void> removeByPrefix(String prefix) async {
+    try {
+      final toRemove = html.window.localStorage.keys
+          .where((k) => k.startsWith(prefix))
+          .toList();
+      for (final k in toRemove) {
+        html.window.localStorage.remove(k);
+      }
+    } catch (_) {}
+  }
 }

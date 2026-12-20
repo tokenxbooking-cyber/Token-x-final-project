@@ -6,7 +6,7 @@ import '../services/insforge_repository.dart';
 import '../services/local_storage_helper.dart';
 import '../services/crash_shield_service.dart';
 import 'profile_setup_screen.dart';
-import 'verification_pending_screen.dart';
+import 'provider_profile_setup_screen.dart';
 import 'home_screen.dart';
 import 'provider_dashboard_screen.dart';
 import '../globals.dart';
@@ -226,7 +226,17 @@ class _FirebaseOtpScreenState extends State<FirebaseOtpScreen> {
       await LocalStorageHelper.setString('last_active_role', 'Individual Service Provider');
       if (!mounted) return;
       final authId = profile != null ? (profile['id'] as String) : userId;
-      final provider = await ProviderRepository().getByProfileId(authId);
+      final cleanEmail = userEmail.trim().isNotEmpty ? userEmail.trim() : null;
+      var provider = await ProviderRepository().getByProfileId(
+        authId,
+        email: cleanEmail,
+      );
+      if (provider == null && userId.isNotEmpty && userId != authId) {
+        provider = await ProviderRepository().getByProfileId(
+          userId,
+          email: cleanEmail,
+        );
+      }
       if (!mounted) return;
       if (provider != null) {
         Navigator.pushAndRemoveUntil(
@@ -235,9 +245,11 @@ class _FirebaseOtpScreenState extends State<FirebaseOtpScreen> {
           (route) => false,
         );
       } else {
+        await clearProviderMembershipState();
+        if (!mounted) return;
         Navigator.pushAndRemoveUntil(
           context,
-          MaterialPageRoute(builder: (_) => const VerificationPendingScreen()),
+          MaterialPageRoute(builder: (_) => const ProviderProfileSetupScreen()),
           (route) => false,
         );
       }

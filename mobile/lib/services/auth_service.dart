@@ -8,6 +8,7 @@ import 'env_config.dart';
 import 'insforge_client.dart';
 import 'whatsapp_service.dart';
 import 'insforge_repository.dart';
+import 'local_backup_service.dart';
 import 'local_storage_helper.dart';
 import '../globals.dart';
 
@@ -637,6 +638,8 @@ class AuthService {
       await GoogleSignIn.instance.signOut();
     } catch (_) {}
     await _syncToInsForge(null);
+    await clearProviderMembershipState();
+    await LocalBackupService.instance.clearProviderCaches();
     try {
       await LocalStorageHelper.setString('is_logged_in', 'false');
       await LocalStorageHelper.setString('user_id', '');

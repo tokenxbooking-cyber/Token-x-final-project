@@ -183,6 +183,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
           MaterialPageRoute(builder: (context) => const ProfileSetupScreen()),
         );
       } else if (selectedRole == 'Individual Service Provider') {
+        await clearProviderMembershipState();
+        if (!mounted) return;
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(

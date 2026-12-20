@@ -6,6 +6,7 @@ import 'onboarding_screen.dart';
 import 'role_selection_screen.dart';
 import 'home_screen.dart';
 import 'provider_dashboard_screen.dart';
+import 'provider_profile_setup_screen.dart';
 import '../globals.dart';
 import '../services/insforge_repository.dart';
 import '../services/local_storage_helper.dart';
@@ -118,6 +119,7 @@ class _LogoScreenState extends State<LogoScreen> {
           await LocalStorageHelper.setString('last_active_role', selectedRole);
           await restoreCachedSearchLocation();
 
+          bool providerMissingConfirmed = false;
           // Graceful non-blocking network sync
           try {
             final cleanEmail = effectiveEmail.trim();
@@ -165,6 +167,9 @@ class _LogoScreenState extends State<LogoScreen> {
                   userCity = provider['city'];
                   await LocalStorageHelper.setString('user_city', userCity);
                 }
+              } else {
+                providerMissingConfirmed = true;
+                await clearProviderMembershipState();
               }
             }
           } catch (e) {
@@ -172,7 +177,9 @@ class _LogoScreenState extends State<LogoScreen> {
           }
 
           if (selectedRole == 'Individual Service Provider') {
-            destination = const ProviderDashboardScreen();
+            destination = providerMissingConfirmed
+                ? const ProviderProfileSetupScreen()
+                : const ProviderDashboardScreen();
           } else {
             destination = const HomeScreen();
           }

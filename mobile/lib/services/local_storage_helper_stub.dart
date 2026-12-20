@@ -137,4 +137,22 @@ class LocalStorageHelper {
       debugPrint('LocalStorageHelper.remove($key) error: $e');
     }
   }
+
+  static Future<void> removeByPrefix(String prefix) async {
+    final matching = _mem.keys.where((k) => k.startsWith(prefix)).toList();
+    for (final k in matching) {
+      _mem.remove(k);
+    }
+    try {
+      _prefs ??= await SharedPreferences.getInstance();
+      final prefKeys =
+          _prefs?.getKeys().where((k) => k.startsWith(prefix)).toList() ?? [];
+      for (final k in prefKeys) {
+        await _prefs?.remove(k);
+      }
+    } catch (e) {
+      debugPrint('LocalStorageHelper.removeByPrefix($prefix) error: $e');
+    }
+    await _flushToFile();
+  }
 }

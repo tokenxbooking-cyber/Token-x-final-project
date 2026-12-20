@@ -33,6 +33,7 @@ import '../services/working_hours_helper.dart';
 import '../widgets/provider_membership_card.dart';
 import '../widgets/working_shift_editor.dart';
 import 'provider_membership_details_screen.dart';
+import 'provider_profile_setup_screen.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Mock data for the dashboard (used in dev bypass mode)
@@ -997,24 +998,86 @@ class _ProviderDashboardScreenState
       data: (provider) {
         if (provider == null) {
           return Scaffold(
+            backgroundColor: const Color(0xFFFBF9F8),
             body: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('Provider not found'),
-                  const SizedBox(height: 16),
-                  ElevatedButton(
-                    onPressed: () async {
-                      await AuthService.signOut();
-                      if (!context.mounted) return;
-                      Navigator.of(context).pushAndRemoveUntil(
-                        MaterialPageRoute(builder: (_) => const LoginScreen()),
-                        (route) => false,
-                      );
-                    },
-                    child: const Text('Sign Out & Return to Login'),
-                  ),
-                ],
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.storefront_outlined,
+                      size: 52,
+                      color: Color(0xFF0052CC),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'No Provider Account Found',
+                      style: GoogleFonts.poppins(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: const Color(0xFF1B1C1C),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Your previous provider listing was deleted or not yet created. Create a new provider account to get started.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.poppins(
+                        fontSize: 13,
+                        color: const Color(0xFF6B7280),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: ElevatedButton(
+                        onPressed: () async {
+                          await clearProviderMembershipState();
+                          if (!context.mounted) return;
+                          Navigator.of(context).pushAndRemoveUntil(
+                            MaterialPageRoute(
+                              builder: (_) => const ProviderProfileSetupScreen(),
+                            ),
+                            (route) => false,
+                          );
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF0052CC),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: Text(
+                          'Create New Provider Account',
+                          style: GoogleFonts.poppins(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextButton(
+                      onPressed: () async {
+                        await AuthService.signOut();
+                        if (!context.mounted) return;
+                        Navigator.of(context).pushAndRemoveUntil(
+                          MaterialPageRoute(builder: (_) => const LoginScreen()),
+                          (route) => false,
+                        );
+                      },
+                      child: Text(
+                        'Sign Out & Return to Login',
+                        style: GoogleFonts.poppins(
+                          color: const Color(0xFF6B7280),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           );
@@ -5677,13 +5740,30 @@ class _ProviderDashboardScreenState
                                 : () async {
                                     setDialogState(() => isDeleting = true);
                                     try {
-                                      await ProviderRepository().deleteProvider(provider.id);
-                                      isProviderMembershipPaid = false;
-                                      providerMembershipExpiryDate = null;
-                                      await LocalStorageHelper.setString('provider_membership_paid', 'false');
-                                      await LocalStorageHelper.setString('provider_membership_expiry', '');
+                                      final ownerId = AuthService.currentUser?.id ??
+                                          AuthService.currentFirebaseUser?.uid ??
+                                          await LocalStorageHelper.getString('user_id');
+                                      final ownerEmail = userEmail.isNotEmpty
+                                          ? userEmail
+                                          : (AuthService.currentUser?.email ??
+                                              AuthService.currentFirebaseUser?.email);
+                                      await ProviderRepository().deleteProvider(
+                                        provider.id,
+                                        profileId: ownerId,
+                                        email: ownerEmail,
+                                      );
+                                      await clearProviderMembershipState();
+                                      _loadedProviderId = null;
+                                      _currentProvider = null;
+                                      _isQueueOpen = false;
+                                      if (userFullName == provider.businessName) {
+                                        userFullName = '';
+                                        userName = '';
+                                        await LocalStorageHelper.setString('user_full_name', '');
+                                      }
                                       selectedRole = 'Customer';
                                       await LocalStorageHelper.setString('last_active_role', 'Customer');
+                                      ref.invalidate(providerProfileProvider);
 
                                       if (ctx.mounted) Navigator.pop(ctx);
                                       if (mounted) {

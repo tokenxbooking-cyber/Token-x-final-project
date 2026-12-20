@@ -31,6 +31,34 @@ class LocalBackupService {
     }
   }
 
+  /// Deletes a cached snapshot under [cacheKey]. Never throws.
+  Future<void> clearSnapshot(String cacheKey) async {
+    try {
+      await LocalStorageHelper.remove('$_keyPrefix$cacheKey');
+    } catch (_) {}
+  }
+
+  /// Clears all cached provider, provider-profile, discovery-list, and booking
+  /// snapshots so a deleted/logged-out provider can never resurface from cache.
+  Future<void> clearProviderCaches({
+    String? providerId,
+    Iterable<String> profileIds = const [],
+  }) async {
+    try {
+      if (providerId != null && providerId.trim().isNotEmpty) {
+        await clearSnapshot('provider_${providerId.trim()}');
+      }
+      for (final pid in profileIds) {
+        if (pid.trim().isNotEmpty) {
+          await clearSnapshot('provider_by_profile_${pid.trim()}');
+        }
+      }
+      await LocalStorageHelper.removeByPrefix('${_keyPrefix}provider_');
+      await LocalStorageHelper.removeByPrefix('${_keyPrefix}providers_');
+      isUsingBackupData.value = false;
+    } catch (_) {}
+  }
+
   /// Reads a previously saved snapshot if present and newer than [maxAge].
   /// Returns null cleanly on missing or corrupted data.
   Future<({dynamic data, DateTime savedAt})?> readSnapshot(
@@ -103,6 +131,8 @@ class LocalBackupService {
       final liveMap = await fetchLive().timeout(timeout);
       if (liveMap != null) {
         await saveSnapshot(cacheKey, liveMap);
+      } else {
+        await clearSnapshot(cacheKey);
       }
       isUsingBackupData.value = false;
       return liveMap;

@@ -156,6 +156,23 @@ int get providerMembershipDaysRemaining {
   return diff > 0 ? diff : (providerMembershipExpiryDate!.isAfter(now) ? 1 : 0);
 }
 
+/// Clears all in-memory and persisted provider membership & subscription
+/// state (used on provider deletion, sign-out, or missing provider account).
+Future<void> clearProviderMembershipState() async {
+  isProviderMembershipPaid = false;
+  providerMembershipExpiryDate = null;
+  providerMembershipPurchasedDate = null;
+  providerMembershipHistory = [];
+  try {
+    await LocalStorageHelper.setString('provider_membership_paid', 'false');
+    await LocalStorageHelper.remove('provider_membership_expiry');
+    await LocalStorageHelper.remove('provider_membership_purchased');
+    await LocalStorageHelper.remove('provider_membership_history');
+    await LocalStorageHelper.remove('provider_membership_promo');
+    await LocalStorageHelper.remove('active_provider_id');
+  } catch (_) {}
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // DEVELOPMENT BYPASS: Set to true to skip auth screens (logo, login, OTP)
 // Set back to FALSE to restore full auth flow before production.

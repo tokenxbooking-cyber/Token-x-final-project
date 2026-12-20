@@ -2,9 +2,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'profile_setup_screen.dart';
-import 'verification_pending_screen.dart';
+import 'provider_dashboard_screen.dart';
+import 'provider_profile_setup_screen.dart';
 import 'home_screen.dart';
 import '../globals.dart';
+import '../services/insforge_repository.dart';
 
 import '../services/auth_service.dart';
 
@@ -95,7 +97,7 @@ class _OtpScreenState extends State<OtpScreen> {
     }
   }
 
-  void _navigateNext() {
+  Future<void> _navigateNext() async {
     if (widget.isLinking) {
       Navigator.pushAndRemoveUntil(
         context,
@@ -104,17 +106,40 @@ class _OtpScreenState extends State<OtpScreen> {
       );
       return;
     }
-    
+
     if (selectedRole == 'Customer') {
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (context) => const ProfileSetupScreen()),
       );
     } else {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (context) => const VerificationPendingScreen()),
-      );
+      final uid = AuthService.currentUser?.id;
+      Map<String, dynamic>? provider;
+      if (uid != null && uid.isNotEmpty) {
+        try {
+          provider = await ProviderRepository().getByProfileId(
+            uid,
+            email: userEmail.isNotEmpty ? userEmail : null,
+          );
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      if (provider != null) {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => const ProviderDashboardScreen()),
+          (route) => false,
+        );
+      } else {
+        await clearProviderMembershipState();
+        if (!mounted) return;
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const ProviderProfileSetupScreen(),
+          ),
+        );
+      }
     }
   }
 

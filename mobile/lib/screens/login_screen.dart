@@ -177,8 +177,12 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
-      // 4. Provider record not yet created: send to Provider Setup
-      if (selectedRole == 'Individual Service Provider' || (profile != null && profile['role'] == 'provider')) {
+      // 4. Provider record not yet created (or deleted): clear stale subscription and open setup
+      if (selectedRole == 'Individual Service Provider' ||
+          (profile != null &&
+              (profile['role'] == 'provider' ||
+                  profile['role'] == 'individual_provider'))) {
+        await clearProviderMembershipState();
         selectedRole = 'Individual Service Provider';
         await LocalStorageHelper.setString('last_active_role', 'Individual Service Provider');
         if (!mounted) return;

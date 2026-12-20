@@ -761,23 +761,185 @@ class ProviderRepository {
     } catch (_) {}
   }
 
-  /// Delete provider record so they can start fresh or switch to customer
-  Future<void> deleteProvider(String providerId) async {
-    final provUuid = isUuid(providerId) ? providerId : firebaseUidToUuid(providerId);
+  Map<String, String> get _serviceHeaders => {
+        'apikey': kInsforgeServiceRoleKey,
+        'Authorization': 'Bearer $kInsforgeServiceRoleKey',
+      };
+
+  Future<void> _deleteRowsBestEffort(
+    String table,
+    String column,
+    String value,
+  ) async {
     try {
-      await _db.from('providers').eq('id', provUuid).delete();
+      await _db.from(table).eq(column, value).delete();
+    } catch (_) {}
+    try {
+      await http
+          .delete(
+            Uri.parse('$kInsforgeUrl/rest/v1/$table?$column=eq.$value'),
+            headers: _serviceHeaders,
+          )
+          .timeout(const Duration(seconds: 8));
+    } catch (_) {}
+  }
+
+  /// Delete provider record (plus any duplicate rows tied to the same profile
+  /// or email), child rows, cached backups, and membership state so re-login
+  /// starts cleanly as a new provider account without old subscriptions.
+  Future<void> deleteProvider(
+    String providerId, {
+    String? profileId,
+    String? email,
+  }) async {
+    final provUuid =
+        isUuid(providerId) ? providerId : firebaseUidToUuid(providerId);
+    final providerIdsToDelete = <String>{provUuid};
+    final profileIds = <String>{};
+
+    void addProfileCandidate(String? raw) {
+      if (raw == null || raw.trim().isEmpty) return;
+      final trimmed = raw.trim();
+      profileIds.add(isUuid(trimmed) ? trimmed : firebaseUidToUuid(trimmed));
+    }
+
+    addProfileCandidate(profileId);
+    addProfileCandidate(AuthService.currentUser?.id);
+    addProfileCandidate(AuthService.currentFirebaseUser?.uid);
+
+    // Inspect target provider row for its owner profile_id
+    try {
+      final res = await http
+          .get(
+            Uri.parse(
+              '$kInsforgeUrl/rest/v1/providers?id=eq.$provUuid&select=id,profile_id',
+            ),
+            headers: _serviceHeaders,
+          )
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is Map && item['profile_id'] != null) {
+              addProfileCandidate(item['profile_id'].toString());
+            }
+          }
+        }
+      }
     } catch (_) {}
 
-    try {
-      final url = Uri.parse('$kInsforgeUrl/rest/v1/providers?id=eq.$provUuid');
-      await http.delete(
-        url,
-        headers: {
-          'apikey': kInsforgeServiceRoleKey,
-          'Authorization': 'Bearer $kInsforgeServiceRoleKey',
-        },
-      );
-    } catch (_) {}
+    // Check email-linked profile as well so cross-auth duplicates are removed
+    final cleanEmail = (email != null && email.trim().isNotEmpty)
+        ? email.trim()
+        : (InsForgeClient.instance.currentUser?.email ??
+                AuthService.currentUser?.email ??
+                userEmail)
+            .trim();
+    if (cleanEmail.isNotEmpty) {
+      try {
+        final emailProfile = await ProfileRepository().getByEmail(cleanEmail);
+        if (emailProfile != null && emailProfile['id'] != null) {
+          addProfileCandidate(emailProfile['id'].toString());
+        }
+      } catch (_) {}
+    }
+
+    // Collect every provider row owned by any matching profile_id
+    for (final pid in profileIds) {
+      try {
+        final res = await http
+            .get(
+              Uri.parse(
+                '$kInsforgeUrl/rest/v1/providers?profile_id=eq.$pid&select=id',
+              ),
+              headers: _serviceHeaders,
+            )
+            .timeout(const Duration(seconds: 8));
+        if (res.statusCode == 200) {
+          final decoded = jsonDecode(res.body);
+          if (decoded is List) {
+            for (final item in decoded) {
+              if (item is Map && item['id'] != null) {
+                providerIdsToDelete.add(item['id'].toString());
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Delete dependent child rows + provider rows cleanly
+    for (final id in providerIdsToDelete) {
+      await _deleteRowsBestEffort('provider_locations', 'provider_id', id);
+      await _deleteRowsBestEffort('reviews', 'provider_id', id);
+      await _deleteRowsBestEffort('staff', 'provider_id', id);
+      await _deleteRowsBestEffort('bookings', 'provider_id', id);
+      await _deleteRowsBestEffort('notifications', 'user_id', id);
+
+      bool deletedOnServer = false;
+      try {
+        await _db.from('providers').eq('id', id).delete();
+      } catch (_) {}
+
+      try {
+        final res = await http
+            .delete(
+              Uri.parse('$kInsforgeUrl/rest/v1/providers?id=eq.$id'),
+              headers: {
+                ..._serviceHeaders,
+                'Prefer': 'return=representation',
+              },
+            )
+            .timeout(const Duration(seconds: 10));
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          deletedOnServer = true;
+        }
+      } catch (_) {}
+
+      // Verify row is actually gone from the database
+      if (!deletedOnServer) {
+        final checkRes = await http
+            .get(
+              Uri.parse('$kInsforgeUrl/rest/v1/providers?id=eq.$id&select=id'),
+              headers: _serviceHeaders,
+            )
+            .timeout(const Duration(seconds: 8));
+        if (checkRes.statusCode == 200) {
+          final rows = jsonDecode(checkRes.body);
+          if (rows is List && rows.isNotEmpty) {
+            throw InsForgeException(
+              409,
+              'Could not delete provider account from server. Please try again.',
+            );
+          }
+        }
+      }
+    }
+
+    // Reset profile role back to customer so future logins don't assume active provider
+    for (final pid in profileIds) {
+      try {
+        await http
+            .patch(
+              Uri.parse('$kInsforgeUrl/rest/v1/profiles?id=eq.$pid'),
+              headers: {
+                ..._serviceHeaders,
+                'Content-Type': 'application/json',
+                'Prefer': 'return=minimal',
+              },
+              body: jsonEncode({'role': 'customer'}),
+            )
+            .timeout(const Duration(seconds: 8));
+      } catch (_) {}
+    }
+
+    // Wipe all cached snapshots and membership state
+    await LocalBackupService.instance.clearProviderCaches(
+      providerId: provUuid,
+      profileIds: profileIds,
+    );
+    await clearProviderMembershipState();
   }
 
   /// Update provider overall rating in database (ensures bypass of customer RLS using service role key)
