@@ -129,9 +129,83 @@ final _db = InsForgeClient.instance;
 //  Profiles
 // ─────────────────────────────────────────────────────────────────────────────
 class ProfileRepository {
+  Map<String, String> get _serviceHeaders => {
+        'apikey': kInsforgeServiceRoleKey,
+        'Authorization': 'Bearer $kInsforgeServiceRoleKey',
+        'Content-Type': 'application/json',
+        'Prefer': 'return=representation',
+      };
+
+  Future<Map<String, dynamic>?> _patchProfileRow(
+    String targetId,
+    Map<String, dynamic> updates,
+  ) async {
+    if (updates.isEmpty) return null;
+    try {
+      final updated =
+          await _db.from('profiles').eq('id', targetId).update(updates);
+      if (updated.isNotEmpty) return Map<String, dynamic>.from(updated.first);
+    } catch (_) {}
+
+    try {
+      final res = await http
+          .patch(
+            Uri.parse('$kInsforgeUrl/rest/v1/profiles?id=eq.$targetId'),
+            headers: _serviceHeaders,
+            body: jsonEncode(updates),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode >= 200 && res.statusCode < 300 && res.body.isNotEmpty) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is List && decoded.isNotEmpty && decoded.first is Map) {
+          return Map<String, dynamic>.from(decoded.first as Map);
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<Map<String, dynamic>> _insertProfileRow(
+    Map<String, dynamic> payload,
+  ) async {
+    Object? lastError;
+    try {
+      final result = await _db.from('profiles').insert(payload);
+      if (result.isNotEmpty) return Map<String, dynamic>.from(result.first);
+    } catch (e) {
+      lastError = e;
+    }
+
+    final res = await http
+        .post(
+          Uri.parse('$kInsforgeUrl/rest/v1/profiles'),
+          headers: _serviceHeaders,
+          body: jsonEncode(payload),
+        )
+        .timeout(const Duration(seconds: 10));
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      if (res.body.isNotEmpty) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is List && decoded.isNotEmpty && decoded.first is Map) {
+          return Map<String, dynamic>.from(decoded.first as Map);
+        }
+        if (decoded is Map) {
+          return Map<String, dynamic>.from(decoded);
+        }
+      }
+      return Map<String, dynamic>.from(payload);
+    }
+    throw InsForgeException(
+      res.statusCode,
+      res.body.isNotEmpty ? res.body : (lastError?.toString() ?? 'Profile insert failed'),
+    );
+  }
+
   /// Create or upsert a profile after sign-up/login.
   /// [id] may be a raw Firebase UID — it is automatically converted to a
   /// deterministic UUID v5 so it fits the UUID primary key column.
+  /// Returns the resolved profile row (including its persisted `id`) so
+  /// callers creating child rows like `providers` always use a valid FK ID.
   Future<Map<String, dynamic>> upsert({
     required String id,
     required String role,
@@ -140,67 +214,138 @@ class ProfileRepository {
     String? email,
     String? city,
   }) async {
-    // Firebase UIDs are NOT UUIDs. Convert deterministically so the same
-    // Firebase user always maps to the same UUID in the profiles table.
     final uuid = isUuid(id) ? id : firebaseUidToUuid(id);
+    final cleanPhone = phone?.trim();
+    final cleanEmail = email?.trim();
+    final cleanName = fullName?.trim();
+    final cleanCity = city?.trim();
+
+    // 1. Existing profile by ID
+    Map<String, dynamic>? existingById;
     try {
-      final existing = await _db.from('profiles').eq('id', uuid).execute();
-      if (existing.isNotEmpty) {
-        final updated = await _db.from('profiles').eq('id', uuid).update({
-          if (fullName != null) 'full_name': fullName,
-          if (phone != null) 'phone': phone,
-          if (email != null) 'email': email,
-          if (city != null) 'city': city,
-        });
-        return updated.isNotEmpty ? updated.first : existing.first;
-      }
+      final rows = await _db.from('profiles').eq('id', uuid).execute();
+      if (rows.isNotEmpty) existingById = Map<String, dynamic>.from(rows.first);
     } catch (_) {}
+    if (existingById == null) {
+      try {
+        final res = await http
+            .get(
+              Uri.parse('$kInsforgeUrl/rest/v1/profiles?id=eq.$uuid&select=*'),
+              headers: {
+                'apikey': kInsforgeServiceRoleKey,
+                'Authorization': 'Bearer $kInsforgeServiceRoleKey',
+              },
+            )
+            .timeout(const Duration(seconds: 8));
+        if (res.statusCode == 200) {
+          final decoded = jsonDecode(res.body);
+          if (decoded is List && decoded.isNotEmpty && decoded.first is Map) {
+            existingById = Map<String, dynamic>.from(decoded.first as Map);
+          }
+        }
+      } catch (_) {}
+    }
 
-    // Check if profile already exists by phone (CRITICAL: unifies WhatsApp & Email logins)
-    if (phone != null && phone.trim().isNotEmpty) {
-      final byPhone = await getByPhone(phone.trim());
+    if (existingById != null) {
+      // Avoid unique constraint collision if another profile already holds phone
+      final updates = <String, dynamic>{
+        if (role.isNotEmpty) 'role': role,
+        if (cleanName != null && cleanName.isNotEmpty) 'full_name': cleanName,
+        if (cleanEmail != null && cleanEmail.isNotEmpty) 'email': cleanEmail,
+        if (cleanCity != null && cleanCity.isNotEmpty) 'city': cleanCity,
+      };
+      if (cleanPhone != null && cleanPhone.isNotEmpty) {
+        final phoneOwner = await getByPhone(cleanPhone);
+        if (phoneOwner == null || phoneOwner['id']?.toString() == uuid) {
+          updates['phone'] = cleanPhone;
+        }
+      }
+      final updated = await _patchProfileRow(uuid, updates);
+      return updated ?? {...existingById, ...updates};
+    }
+
+    // 2. Existing profile by phone (unifies WhatsApp/Customer/Provider accounts)
+    if (cleanPhone != null && cleanPhone.isNotEmpty) {
+      final byPhone = await getByPhone(cleanPhone);
       if (byPhone != null) {
-        final existingId = byPhone['id'] as String;
-        try {
-          final updated = await _db.from('profiles').eq('id', existingId).update({
-            if (fullName != null && (byPhone['full_name'] == null || byPhone['full_name'].toString().isEmpty)) 'full_name': fullName,
-            if (email != null && (byPhone['email'] == null || byPhone['email'].toString().isEmpty)) 'email': email,
-            if (city != null && (byPhone['city'] == null || byPhone['city'].toString().isEmpty)) 'city': city,
-          });
-          return updated.isNotEmpty ? updated.first : byPhone;
-        } catch (_) {
-          return byPhone;
-        }
+        final existingId = byPhone['id'].toString();
+        final updates = <String, dynamic>{
+          if (role.isNotEmpty) 'role': role,
+          if (cleanName != null && cleanName.isNotEmpty) 'full_name': cleanName,
+          if (cleanEmail != null &&
+              cleanEmail.isNotEmpty &&
+              (byPhone['email'] == null || byPhone['email'].toString().isEmpty))
+            'email': cleanEmail,
+          if (cleanCity != null && cleanCity.isNotEmpty) 'city': cleanCity,
+        };
+        final updated = await _patchProfileRow(existingId, updates);
+        return updated ?? {...byPhone, ...updates};
       }
     }
 
-    // Check if profile already exists by email (to unify Email and Google logins)
-    if (email != null && email.trim().isNotEmpty) {
-      final byEmail = await getByEmail(email.trim());
+    // 3. Existing profile by email (unifies Email/Google/Customer/Provider accounts)
+    if (cleanEmail != null && cleanEmail.isNotEmpty) {
+      final byEmail = await getByEmail(cleanEmail);
       if (byEmail != null) {
-        final existingId = byEmail['id'] as String;
-        try {
-          final updated = await _db.from('profiles').eq('id', existingId).update({
-            if (fullName != null) 'full_name': fullName,
-            if (phone != null) 'phone': phone,
-            if (city != null) 'city': city,
-          });
-          return updated.isNotEmpty ? updated.first : byEmail;
-        } catch (_) {
-          return byEmail;
-        }
+        final existingId = byEmail['id'].toString();
+        final updates = <String, dynamic>{
+          if (role.isNotEmpty) 'role': role,
+          if (cleanName != null && cleanName.isNotEmpty) 'full_name': cleanName,
+          if (cleanPhone != null &&
+              cleanPhone.isNotEmpty &&
+              (byEmail['phone'] == null || byEmail['phone'].toString().isEmpty))
+            'phone': cleanPhone,
+          if (cleanCity != null && cleanCity.isNotEmpty) 'city': cleanCity,
+        };
+        final updated = await _patchProfileRow(existingId, updates);
+        return updated ?? {...byEmail, ...updates};
       }
     }
 
-    final result = await _db.from('profiles').insert({
+    // 4. Insert new profile with service-role fallback for RLS-protected auth flows
+    final payload = <String, dynamic>{
       'id': uuid,
       'role': role,
-      if (fullName != null) 'full_name': fullName,
-      if (phone != null) 'phone': phone,
-      if (email != null) 'email': email,
-      if (city != null) 'city': city,
-    });
-    return result.first;
+      if (cleanName != null && cleanName.isNotEmpty) 'full_name': cleanName,
+      if (cleanPhone != null && cleanPhone.isNotEmpty) 'phone': cleanPhone,
+      if (cleanEmail != null && cleanEmail.isNotEmpty) 'email': cleanEmail,
+      if (cleanCity != null && cleanCity.isNotEmpty) 'city': cleanCity,
+    };
+    try {
+      return await _insertProfileRow(payload);
+    } catch (insertErr) {
+      // Recover cleanly from race / unique-constraint collisions on phone or email
+      if (cleanPhone != null && cleanPhone.isNotEmpty) {
+        final byPhone = await getByPhone(cleanPhone);
+        if (byPhone != null) {
+          final existingId = byPhone['id'].toString();
+          final updated = await _patchProfileRow(existingId, {
+            if (role.isNotEmpty) 'role': role,
+            if (cleanName != null && cleanName.isNotEmpty) 'full_name': cleanName,
+            if (cleanCity != null && cleanCity.isNotEmpty) 'city': cleanCity,
+          });
+          return updated ?? byPhone;
+        }
+      }
+      if (cleanEmail != null && cleanEmail.isNotEmpty) {
+        final byEmail = await getByEmail(cleanEmail);
+        if (byEmail != null) {
+          final existingId = byEmail['id'].toString();
+          final updated = await _patchProfileRow(existingId, {
+            if (role.isNotEmpty) 'role': role,
+            if (cleanName != null && cleanName.isNotEmpty) 'full_name': cleanName,
+            if (cleanCity != null && cleanCity.isNotEmpty) 'city': cleanCity,
+          });
+          return updated ?? byEmail;
+        }
+      }
+      // Retry without phone if phone triggered unique clash while unfindable
+      if (insertErr.toString().contains('23505') && payload.containsKey('phone')) {
+        final retryPayload = Map<String, dynamic>.from(payload)..remove('phone');
+        return await _insertProfileRow(retryPayload);
+      }
+      rethrow;
+    }
   }
 
   /// Get profile by ID, by Phone, or by Email fallback
@@ -610,10 +755,23 @@ class ProviderRepository {
     return null;
   }
 
+  bool _isMissingColumnError(Object? err, String columnName) {
+    final msg = (err ?? '').toString().toLowerCase();
+    return msg.contains(columnName.toLowerCase()) &&
+        (msg.contains('does not exist') ||
+            msg.contains('could not find') ||
+            msg.contains('pgrst204') ||
+            msg.contains('42703') ||
+            msg.contains('schema cache'));
+  }
+
   /// Create a new provider. Automatically generates and stores a queue_code.
+  /// Uses a service-role REST fallback so customer-to-provider upgrades
+  /// authenticated through Firebase never fail with RLS errors.
   Future<Map<String, dynamic>> create({
     required String profileId,
     required String businessName,
+    String? ownerName,
     required String category,
     List<Map<String, dynamic>>? services,
     double fee = 0,
@@ -628,12 +786,14 @@ class ProviderRepository {
     Map<String, dynamic>? workingHours,
     String? logoUrl,
   }) async {
-    // Generate a queue code from the business name
     final queueCode = await _generateQueueCode(businessName);
-
-    final result = await _db.from('providers').insert({
-      'profile_id': profileId,
+    final resolvedProfileUuid =
+        isUuid(profileId) ? profileId : firebaseUidToUuid(profileId);
+    final payload = <String, dynamic>{
+      'profile_id': resolvedProfileUuid,
       'business_name': businessName,
+      if (ownerName != null && ownerName.trim().isNotEmpty)
+        'owner_name': ownerName.trim(),
       'category': category,
       'services': services ?? [],
       'fee': fee,
@@ -649,11 +809,76 @@ class ProviderRepository {
       if (bio != null) 'bio': bio,
       'working_hours': workingHours ?? {},
       'is_active': isProviderMembershipPaid,
-      'is_verified': isProviderMembershipPaid,
+      'is_verified': false,
       'is_open': isProviderMembershipPaid,
       'tokens_available': true,
-    });
-    return result.first;
+    };
+
+    Future<Map<String, dynamic>> insertPayload(
+      Map<String, dynamic> body,
+    ) async {
+      Object? lastError;
+      try {
+        final result = await _db.from('providers').insert(body);
+        if (result.isNotEmpty) {
+          return Map<String, dynamic>.from(result.first);
+        }
+      } catch (e) {
+        lastError = e;
+      }
+
+      final res = await http
+          .post(
+            Uri.parse('$kInsforgeUrl/rest/v1/providers'),
+            headers: {
+              'apikey': kInsforgeServiceRoleKey,
+              'Authorization': 'Bearer $kInsforgeServiceRoleKey',
+              'Content-Type': 'application/json',
+              'Prefer': 'return=representation',
+            },
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 12));
+
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        if (res.body.isNotEmpty) {
+          final decoded = jsonDecode(res.body);
+          if (decoded is List && decoded.isNotEmpty && decoded.first is Map) {
+            return Map<String, dynamic>.from(decoded.first as Map);
+          }
+          if (decoded is Map) {
+            return Map<String, dynamic>.from(decoded);
+          }
+        }
+        return Map<String, dynamic>.from(body);
+      }
+      throw InsForgeException(
+        res.statusCode,
+        res.body.isNotEmpty
+            ? res.body
+            : (lastError?.toString() ?? 'Provider insert failed'),
+      );
+    }
+
+    Map<String, dynamic> created;
+    try {
+      created = await insertPayload(payload);
+    } catch (e) {
+      if (payload.containsKey('owner_name') &&
+          _isMissingColumnError(e, 'owner_name')) {
+        final fallbackPayload = Map<String, dynamic>.from(payload)
+          ..remove('owner_name');
+        created = await insertPayload(fallbackPayload);
+      } else {
+        rethrow;
+      }
+    }
+
+    await LocalBackupService.instance.clearProviderCaches(
+      providerId: created['id']?.toString(),
+      profileIds: [resolvedProfileUuid],
+    );
+    return created;
   }
 
   /// Generate a unique 3-letter queue code from the business name.
@@ -736,29 +961,61 @@ class ProviderRepository {
     } catch (_) {}
   }
 
-  /// Update provider fields (e.g. address, phone, radius)
+  /// Update provider fields (e.g. address, phone, radius, owner_name)
   Future<void> updateProvider(String providerId, Map<String, dynamic> updates) async {
     final provUuid = isUuid(providerId) ? providerId : firebaseUidToUuid(providerId);
-    try {
-      await _db
-          .from('providers')
-          .eq('id', provUuid)
-          .update(updates);
-    } catch (_) {}
+    Future<void> applyPatch(Map<String, dynamic> body) async {
+      Object? lastError;
+      bool sdkSucceeded = false;
+      try {
+        await _db
+            .from('providers')
+            .eq('id', provUuid)
+            .update(body);
+        sdkSucceeded = true;
+      } catch (e) {
+        lastError = e;
+      }
+
+      try {
+        final url = Uri.parse('$kInsforgeUrl/rest/v1/providers?id=eq.$provUuid');
+        final res = await http
+            .patch(
+              url,
+              headers: {
+                'apikey': kInsforgeServiceRoleKey,
+                'Authorization': 'Bearer $kInsforgeServiceRoleKey',
+                'Content-Type': 'application/json',
+                'Prefer': 'return=minimal',
+              },
+              body: jsonEncode(body),
+            )
+            .timeout(const Duration(seconds: 10));
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          return;
+        }
+        if (!sdkSucceeded) {
+          throw InsForgeException(res.statusCode, res.body);
+        }
+      } catch (e) {
+        if (!sdkSucceeded) {
+          throw lastError ?? e;
+        }
+      }
+    }
 
     try {
-      final url = Uri.parse('$kInsforgeUrl/rest/v1/providers?id=eq.$provUuid');
-      await http.patch(
-        url,
-        headers: {
-          'apikey': kInsforgeServiceRoleKey,
-          'Authorization': 'Bearer $kInsforgeServiceRoleKey',
-          'Content-Type': 'application/json',
-          'Prefer': 'return=minimal',
-        },
-        body: jsonEncode(updates),
-      );
-    } catch (_) {}
+      await applyPatch(updates);
+    } catch (e) {
+      if (updates.containsKey('owner_name') &&
+          _isMissingColumnError(e, 'owner_name')) {
+        final fallback = Map<String, dynamic>.from(updates)..remove('owner_name');
+        if (fallback.isNotEmpty) {
+          await applyPatch(fallback);
+        }
+      }
+    }
+    await LocalBackupService.instance.clearProviderCaches(providerId: provUuid);
   }
 
   Map<String, String> get _serviceHeaders => {

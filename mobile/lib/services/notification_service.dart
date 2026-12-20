@@ -894,7 +894,7 @@ class NotificationService {
     }
   }
 
-  /// Triggered when a provider completes Aadhaar KYC verification
+  /// Triggered when a provider completes the local ID image check
   Future<void> notifyKycVerified({
     required String providerId,
     String? businessName,
@@ -905,9 +905,9 @@ class NotificationService {
         : 'your practice';
     await createNotification(
       userId: providerId,
-      title: 'KYC Verified & Store Live! 🛡️',
+      title: 'ID Check Complete! 🛡️',
       body:
-          'Congratulations! Verification for $name succeeded and your digital queue is now open for customers.',
+          'Your TokenX ID image check for $name is complete. Activate your provider plan to go live for customers.',
       type: 'System',
       role: 'provider',
       metadata: {'action': 'kyc_verified'},

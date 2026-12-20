@@ -24,7 +24,6 @@ import '../widgets/location_guard_dialog.dart';
 import '../widgets/add_service_sheet.dart';
 import '../widgets/working_shift_editor.dart';
 import '../data/individual_provider_data.dart';
-import '../data/services_data.dart';
 
 class ProviderProfileSetupScreen extends StatefulWidget {
   const ProviderProfileSetupScreen({super.key});
@@ -42,11 +41,13 @@ class _ProviderProfileSetupScreenState
 
   // Step 1
   final _nameCtrl = TextEditingController();
+  final _ownerNameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _cityCtrl = TextEditingController();
   final _logoUrlCtrl = TextEditingController();
   String _selectedCategory = '';
   bool _isBusiness = false;
+  String? _savedProviderId;
 
   static const Map<String, List<Map<String, String>>> _categoryPhotoPresets = {
     'Electrician': [
@@ -357,11 +358,25 @@ class _ProviderProfileSetupScreenState
     final user = AuthService.currentUser;
     if (user == null) return;
     try {
-      final provider = await ProviderRepository().getByProfileId(user.id);
+      final provider = await ProviderRepository().getByProfileId(
+        user.id,
+        email: user.email,
+      );
       if (provider != null && mounted) {
         setState(() {
+          _savedProviderId = provider['id']?.toString();
+          if (provider['is_business'] == true) {
+            _isBusiness = true;
+          }
           if (_nameCtrl.text.isEmpty && provider['business_name'] != null) {
             _nameCtrl.text = provider['business_name'];
+          }
+          if (_ownerNameCtrl.text.isEmpty &&
+              provider['owner_name'] != null &&
+              provider['owner_name'].toString().trim().isNotEmpty) {
+            _ownerNameCtrl.text = provider['owner_name'].toString().trim();
+          } else if (_ownerNameCtrl.text.isEmpty && userFullName.isNotEmpty) {
+            _ownerNameCtrl.text = userFullName;
           }
           if (_phoneCtrl.text.isEmpty && provider['phone'] != null) {
             final p = provider['phone'].toString();
@@ -504,6 +519,7 @@ class _ProviderProfileSetupScreenState
 
   bool get _step1Valid =>
       _nameCtrl.text.trim().length >= 2 &&
+      (!_isBusiness || _ownerNameCtrl.text.trim().length >= 2) &&
       _selectedCategory.isNotEmpty &&
       _cityCtrl.text.trim().isNotEmpty &&
       _phoneCtrl.text.trim().replaceAll(RegExp(r'\D'), '').length >= 10 &&
@@ -516,7 +532,13 @@ class _ProviderProfileSetupScreenState
     if (_currentStep == 0) {
       if (!_step1Valid) {
         if (_nameCtrl.text.trim().length < 2) {
-          _err('Please enter your full name or business name');
+          _err(_isBusiness
+              ? 'Please enter your business or clinic name'
+              : 'Please enter your full name');
+          return;
+        }
+        if (_isBusiness && _ownerNameCtrl.text.trim().length < 2) {
+          _err('Please enter the owner name');
           return;
         }
         final rawDigits = _phoneCtrl.text.trim().replaceAll(RegExp(r'\D'), '');
@@ -608,23 +630,44 @@ class _ProviderProfileSetupScreenState
         final formattedCity = formatCityName(
             _cityCtrl.text.trim().isNotEmpty ? _cityCtrl.text.trim() : 'Raipur');
 
-        // Ensure the profile row exists before creating the provider record
-        // (FK constraint: providers.profile_id → profiles.id)
-        await ProfileRepository().upsert(
-          id: user.id, // upsert handles the Firebase UID → UUID conversion
+        final profileFullName =
+            _isBusiness ? _ownerNameCtrl.text.trim() : _nameCtrl.text.trim();
+        final ownerNameToSave =
+            _isBusiness ? _ownerNameCtrl.text.trim() : null;
+
+        // Ensure the profile row exists and upgrade its role before creating
+        // the provider record (FK: providers.profile_id -> profiles.id).
+        // Always use the returned profile ID because phone/email unification
+        // may resolve to an existing customer profile row.
+        final savedProfile = await ProfileRepository().upsert(
+          id: user.id,
           role: 'individual_provider',
-          fullName: _nameCtrl.text.trim(),
+          fullName: profileFullName,
           phone: fullPhone.isNotEmpty ? fullPhone : null,
+          email: user.email,
           city: formattedCity,
         );
+        final resolvedProfileId =
+            (savedProfile['id']?.toString().trim().isNotEmpty == true)
+                ? savedProfile['id'].toString().trim()
+                : profileUuid;
+        await LocalStorageHelper.setString('user_id', resolvedProfileId);
+        await LocalStorageHelper.setString(
+            'last_active_role', 'Individual Service Provider');
 
         // Ensure business coordinates are captured before saving
         await _ensureCoordinates();
 
-        final existingProv = await ProviderRepository().getByProfileId(profileUuid);
+        final existingProv = await ProviderRepository().getByProfileId(
+          resolvedProfileId,
+          email: user.email,
+        );
         if (existingProv != null) {
-          await ProviderRepository().updateProvider(existingProv['id'] as String, {
+          final existingId = existingProv['id'] as String;
+          await ProviderRepository().updateProvider(existingId, {
             'business_name': _nameCtrl.text.trim(),
+            if (ownerNameToSave != null && ownerNameToSave.isNotEmpty)
+              'owner_name': ownerNameToSave,
             'category': _selectedCategory,
             'services': services,
             'fee': fee,
@@ -638,12 +681,15 @@ class _ProviderProfileSetupScreenState
             'working_hours': WorkingHoursHelper.buildWorkingHoursPayload(
               shifts: _workingShifts,
             ),
-            if (_logoUrlCtrl.text.trim().isNotEmpty) 'logo_url': _logoUrlCtrl.text.trim(),
+            if (_logoUrlCtrl.text.trim().isNotEmpty)
+              'logo_url': _logoUrlCtrl.text.trim(),
           });
+          _savedProviderId = existingId;
         } else {
-          await ProviderRepository().create(
-            profileId: profileUuid,
+          final created = await ProviderRepository().create(
+            profileId: resolvedProfileId,
             businessName: _nameCtrl.text.trim(),
+            ownerName: ownerNameToSave,
             category: _selectedCategory,
             services: services,
             fee: fee,
@@ -659,12 +705,20 @@ class _ProviderProfileSetupScreenState
             ),
             logoUrl: _logoUrlCtrl.text.trim(),
           );
+          _savedProviderId = created['id']?.toString();
+        }
+        if (_savedProviderId != null && _savedProviderId!.isNotEmpty) {
+          await LocalStorageHelper.setString(
+            'active_provider_id',
+            _savedProviderId!,
+          );
         }
 
         // Sync back to globals so switching roles keeps context
-        if (!_isBusiness && _nameCtrl.text.trim().isNotEmpty) {
-          userFullName = _nameCtrl.text.trim();
+        if (profileFullName.isNotEmpty) {
+          userFullName = profileFullName;
           userName = userFullName.split(' ').first;
+          await LocalStorageHelper.setString('user_full_name', userFullName);
         }
         if (fullPhone.isNotEmpty) userPhone = fullPhone;
         userCity = formattedCity;
@@ -672,9 +726,9 @@ class _ProviderProfileSetupScreenState
         // Provider Welcome Notification
         try {
           await NotificationService().createNotification(
-            userId: profileUuid,
+            userId: resolvedProfileId,
             title: 'Welcome to TokenX Provider! 🚀',
-            body: 'Welcome ${_nameCtrl.text.trim()}! Your digital queue is now live and ready to accept live appointments from customers.',
+            body: 'Welcome ${_nameCtrl.text.trim()}! Your digital queue setup is ready. Complete your ID check to activate your profile.',
             type: 'System',
           );
         } catch (_) {}
@@ -691,33 +745,26 @@ class _ProviderProfileSetupScreenState
         }
       }
       if (!mounted) return;
-      final isDoctorCategory = _selectedCategory == 'Clinic / Doctor' ||
-          _selectedCategory == 'Hospital' ||
-          _selectedCategory == 'Diagnostic Lab';
-      final needsKyc = isDoctorCategory ||
-          AppServicesData.requiresKyc(
-            _addedServices.map((s) => s.name).toSet(),
-          );
-      if (needsKyc) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => KycScreenServiceProviders(
-              category: _selectedCategory,
-              providerName: _nameCtrl.text.trim(),
-            ),
+      final verified = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => KycScreenServiceProviders(
+            providerId: _savedProviderId,
+            category: _selectedCategory,
+            providerName: _nameCtrl.text.trim(),
+            ownerName: _isBusiness ? _ownerNameCtrl.text.trim() : null,
           ),
-        );
+        ),
+      );
+      if (!mounted || verified != true) return;
+      if (!isProviderMembershipActive) {
+        _showMembershipPaywallSheet();
       } else {
-        if (!isProviderMembershipPaid) {
-          _showMembershipPaywallSheet();
-        } else {
-          Navigator.pushAndRemoveUntil(
-            context,
-            MaterialPageRoute(builder: (_) => const ProviderDashboardScreen()),
-            (r) => false,
-          );
-        }
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => const ProviderDashboardScreen()),
+          (r) => false,
+        );
       }
     } catch (e, st) {
       if (!mounted) return;
@@ -1085,9 +1132,18 @@ class _ProviderProfileSetupScreenState
     providerMembershipHistory = hist;
     await LocalStorageHelper.setString('provider_membership_history', jsonEncode(hist));
 
+    if (_savedProviderId != null && _savedProviderId!.isNotEmpty) {
+      try {
+        await ProviderRepository().updateProvider(_savedProviderId!, {
+          'is_active': true,
+          'is_open': true,
+        });
+      } catch (_) {}
+    }
+
     try {
       await NotificationService().notifySubscriptionActivated(
-        providerId: kDevProviderId,
+        providerId: _savedProviderId ?? AuthService.currentUser?.id ?? kDevProviderId,
         expiryDate: expiry,
         amount: kProviderAnnualSubscriptionFee,
       );
@@ -1264,7 +1320,12 @@ class _ProviderProfileSetupScreenState
                 () => setState(() => _isBusiness = false)),
             const SizedBox(width: 10),
             _toggle('Business / Clinic', Icons.business_outlined, _isBusiness,
-                () => setState(() => _isBusiness = true)),
+                () => setState(() {
+                      _isBusiness = true;
+                      if (_ownerNameCtrl.text.isEmpty && userFullName.isNotEmpty) {
+                        _ownerNameCtrl.text = userFullName;
+                      }
+                    })),
           ]),
           const SizedBox(height: 18),
 
@@ -1272,7 +1333,14 @@ class _ProviderProfileSetupScreenState
               req: true),
           _tf(_nameCtrl,
               hint: _isBusiness ? 'e.g., Rajesh Verma Clinic' : 'e.g., Rajesh Verma',
-              icon: Icons.badge_outlined),
+              icon: _isBusiness ? Icons.business_outlined : Icons.badge_outlined),
+          if (_isBusiness) ...[
+            const SizedBox(height: 14),
+            _lbl('Owner Name', req: true),
+            _tf(_ownerNameCtrl,
+                hint: 'e.g., Rajesh Verma',
+                icon: Icons.person_outline),
+          ],
           const SizedBox(height: 14),
 
           _lbl('Phone Number', req: true),
@@ -2225,7 +2293,7 @@ class _ProviderProfileSetupScreenState
           onTap: onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
-            padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 10),
+            padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 6),
             decoration: BoxDecoration(
               color: sel
                   ? const Color(0xFF0052CC).withOpacity(0.08)
@@ -2244,17 +2312,20 @@ class _ProviderProfileSetupScreenState
                     color: sel
                         ? const Color(0xFF0052CC)
                         : const Color(0xFF9CA3AF)),
-                const SizedBox(width: 5),
+                const SizedBox(width: 4),
                 Flexible(
-                  child: Text(label,
-                      style: GoogleFonts.poppins(
-                          fontSize: 12,
-                          fontWeight:
-                              sel ? FontWeight.w700 : FontWeight.w500,
-                          color: sel
-                              ? const Color(0xFF0052CC)
-                              : const Color(0xFF6B7280)),
-                      overflow: TextOverflow.ellipsis),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(label,
+                        maxLines: 1,
+                        style: GoogleFonts.poppins(
+                            fontSize: 12,
+                            fontWeight:
+                                sel ? FontWeight.w700 : FontWeight.w500,
+                            color: sel
+                                ? const Color(0xFF0052CC)
+                                : const Color(0xFF6B7280))),
+                  ),
                 ),
               ],
             ),
@@ -2266,6 +2337,7 @@ class _ProviderProfileSetupScreenState
   void dispose() {
     _pageCtrl.dispose();
     _nameCtrl.dispose();
+    _ownerNameCtrl.dispose();
     _phoneCtrl.dispose();
     _cityCtrl.dispose();
     _logoUrlCtrl.dispose();

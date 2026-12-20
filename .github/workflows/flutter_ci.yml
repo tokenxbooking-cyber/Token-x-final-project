@@ -53,4 +53,5 @@ jobs:
             test/notification_service_test.dart \
             test/booking_detail_screen_test.dart \
             test/provider_membership_test.dart \
-            test/provider_delete_and_routing_test.dart
+            test/provider_delete_and_routing_test.dart \
+            test/provider_id_check_and_owner_test.dart

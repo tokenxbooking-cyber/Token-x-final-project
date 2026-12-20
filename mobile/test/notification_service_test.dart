@@ -175,11 +175,11 @@ void main() {
         seedWelcomeIfEmpty: false,
       );
       final provTitles = provFeed.map((e) => e['title']).toList();
-      expect(provTitles, contains('KYC Verified & Store Live! 🛡️'));
+      expect(provTitles, contains('ID Check Complete! 🛡️'));
       expect(provTitles, contains('Token Completed ✅'));
       expect(provTitles, contains('Token Cancelled ⚠️'));
 
-      expect(barAlerts, contains('KYC Verified & Store Live! 🛡️'));
+      expect(barAlerts, contains('ID Check Complete! 🛡️'));
       expect(barAlerts, contains('Token Completed ✅'));
       expect(barAlerts, contains('Token Cancelled ⚠️'));
     });

@@ -62,6 +62,7 @@ ALTER TABLE providers ADD COLUMN IF NOT EXISTS tokens_available BOOLEAN DEFAULT 
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS phone TEXT;
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS logo_url TEXT;
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS bio TEXT;
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS owner_name TEXT;
 
 
 -- ─────────────────────────────────────────────────────────────────────────────
