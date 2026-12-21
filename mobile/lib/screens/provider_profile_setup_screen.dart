@@ -23,6 +23,7 @@ import '../services/working_hours_helper.dart';
 import '../widgets/location_guard_dialog.dart';
 import '../widgets/add_service_sheet.dart';
 import '../widgets/working_shift_editor.dart';
+import '../widgets/storefront_image_editor_sheet.dart';
 import '../data/individual_provider_data.dart';
 
 class ProviderProfileSetupScreen extends StatefulWidget {
@@ -745,7 +746,7 @@ class _ProviderProfileSetupScreenState
         }
       }
       if (!mounted) return;
-      final verified = await Navigator.push<bool>(
+      final action = await Navigator.push<IdCheckResult>(
         context,
         MaterialPageRoute(
           builder: (_) => KycScreenServiceProviders(
@@ -756,8 +757,8 @@ class _ProviderProfileSetupScreenState
           ),
         ),
       );
-      if (!mounted || verified != true) return;
-      if (!isProviderMembershipActive) {
+      if (!mounted || action == null) return;
+      if (action == IdCheckResult.activate && !isProviderMembershipActive) {
         _showMembershipPaywallSheet();
       } else {
         Navigator.pushAndRemoveUntil(
@@ -1527,6 +1528,62 @@ class _ProviderProfileSetupScreenState
                 ],
               ),
             ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _isUploadingPhoto
+                    ? null
+                    : () async {
+                        setState(() => _isUploadingPhoto = true);
+                        try {
+                          final existingBytes = await ImageUploadService
+                              .resolveBytesFromUrlOrDataUri(
+                            _logoUrlCtrl.text.trim(),
+                          );
+                          if (!mounted) return;
+                          if (existingBytes == null) {
+                            _err('Could not load this image for editing. Try uploading from gallery.');
+                            return;
+                          }
+                          final editedBytes =
+                              await StorefrontImageEditorSheet.show(
+                            context,
+                            imageBytes: existingBytes,
+                          );
+                          if (editedBytes == null || !mounted) return;
+                          final editedUrl =
+                              await ImageUploadService.uploadImageBytes(
+                            editedBytes,
+                            extension: 'png',
+                          );
+                          if (!mounted) return;
+                          if (editedUrl != null && editedUrl.isNotEmpty) {
+                            setState(() => _logoUrlCtrl.text = editedUrl);
+                            _snack('Storefront poster adjusted & saved');
+                          }
+                        } finally {
+                          if (mounted) setState(() => _isUploadingPhoto = false);
+                        }
+                      },
+                icon: const Icon(Icons.crop_rotate, size: 17, color: Color(0xFF0052CC)),
+                label: Text(
+                  'Adjust & Crop Poster',
+                  style: GoogleFonts.poppins(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12.5,
+                    color: const Color(0xFF0052CC),
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
+                  side: const BorderSide(color: Color(0xFF93C5FD), width: 1.2),
+                  backgroundColor: const Color(0xFFEFF6FF),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ),
             const SizedBox(height: 12),
           ] else ...[
             Container(
@@ -1570,8 +1627,8 @@ class _ProviderProfileSetupScreenState
                   : () async {
                       setState(() => _isUploadingPhoto = true);
                       try {
-                        final pickedUrl =
-                            await ImageUploadService.pickAndUploadImage();
+                        final pickedUrl = await ImageUploadService
+                            .pickEditAndUploadStorefrontImage(context);
                         if (pickedUrl != null &&
                             pickedUrl.isNotEmpty &&
                             mounted) {

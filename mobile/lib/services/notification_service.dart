@@ -907,7 +907,7 @@ class NotificationService {
       userId: providerId,
       title: 'ID Check Complete! 🛡️',
       body:
-          'Your TokenX ID image check for $name is complete. Activate your provider plan to go live for customers.',
+          'Your TokenX ID image check for $name is complete. Your provider account is ready — activate your ₹99/yr plan whenever you want to make your store live.',
       type: 'System',
       role: 'provider',
       metadata: {'action': 'kyc_verified'},

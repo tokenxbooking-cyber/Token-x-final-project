@@ -1,10 +1,121 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../widgets/storefront_image_editor_sheet.dart';
+
 class ImageUploadService {
   static final _picker = ImagePicker();
+
+  /// Picks an image file and returns its raw bytes, or null if cancelled.
+  static Future<Uint8List?> pickImageBytes({
+    ImageSource source = ImageSource.gallery,
+    int maxWidth = 1600,
+    int maxHeight = 1600,
+    int imageQuality = 90,
+  }) async {
+    try {
+      final XFile? file = await _picker.pickImage(
+        source: source,
+        maxWidth: maxWidth.toDouble(),
+        maxHeight: maxHeight.toDouble(),
+        imageQuality: imageQuality,
+      );
+      if (file == null) return null;
+      final bytes = await file.readAsBytes();
+      return bytes.isEmpty ? null : bytes;
+    } catch (e) {
+      debugPrint('Error picking image bytes: $e');
+      return null;
+    }
+  }
+
+  /// Uploads raw image bytes to Supabase Storage ('logos') or falls back to a Data URI.
+  static Future<String?> uploadImageBytes(
+    Uint8List bytes, {
+    String extension = 'png',
+  }) async {
+    if (bytes.isEmpty) return null;
+    final normExt = extension.toLowerCase().replaceAll('.', '');
+    final safeExt = (normExt == 'jpg' || normExt == 'jpeg') ? 'jpg' : 'png';
+    final mimeType = safeExt == 'jpg' ? 'image/jpeg' : 'image/png';
+
+    try {
+      final client = Supabase.instance.client;
+      final fileName = 'prov_${DateTime.now().millisecondsSinceEpoch}.$safeExt';
+      await client.storage.from('logos').uploadBinary(
+            fileName,
+            bytes,
+            fileOptions: FileOptions(contentType: mimeType, upsert: true),
+          );
+      final url = client.storage.from('logos').getPublicUrl(fileName);
+      if (url.isNotEmpty) return url;
+    } catch (_) {
+      // Fallback to Base64 Data URI if storage bucket is unavailable
+    }
+
+    return 'data:$mimeType;base64,${base64Encode(bytes)}';
+  }
+
+  /// Loads raw bytes from either a base64 Data URI or a remote image URL.
+  static Future<Uint8List?> resolveBytesFromUrlOrDataUri(
+    String urlOrBase64,
+  ) async {
+    final clean = urlOrBase64.trim().replaceAll('#fit=contain', '');
+    if (clean.isEmpty) return null;
+    if (clean.startsWith('data:image')) {
+      try {
+        return base64Decode(clean.split(',').last);
+      } catch (_) {
+        return null;
+      }
+    }
+    try {
+      final res =
+          await http.get(Uri.parse(clean)).timeout(const Duration(seconds: 12));
+      if (res.statusCode >= 200 &&
+          res.statusCode < 300 &&
+          res.bodyBytes.isNotEmpty) {
+        return res.bodyBytes;
+      }
+    } catch (e) {
+      debugPrint('Error loading image bytes for editing: $e');
+    }
+    return null;
+  }
+
+  /// Picks an image, opens the interactive adjust & crop editor, and uploads the result.
+  static Future<String?> pickEditAndUploadStorefrontImage(
+    BuildContext context, {
+    ImageSource source = ImageSource.gallery,
+  }) async {
+    final picked = await pickImageBytes(source: source);
+    if (picked == null || !context.mounted) return null;
+    final edited = await StorefrontImageEditorSheet.show(
+      context,
+      imageBytes: picked,
+    );
+    if (edited == null) return null;
+    return uploadImageBytes(edited, extension: 'png');
+  }
+
+  /// Opens the interactive adjust & crop editor on an existing poster URL or Data URI.
+  static Future<String?> editExistingStorefrontImage(
+    BuildContext context,
+    String urlOrBase64,
+  ) async {
+    final existingBytes = await resolveBytesFromUrlOrDataUri(urlOrBase64);
+    if (existingBytes == null || !context.mounted) return null;
+    final edited = await StorefrontImageEditorSheet.show(
+      context,
+      imageBytes: existingBytes,
+    );
+    if (edited == null) return null;
+    return uploadImageBytes(edited, extension: 'png');
+  }
 
   /// Picks an image from gallery, compresses it, and returns either a Supabase public URL or a base64 Data URI.
   static Future<String?> pickAndUploadImage({
@@ -25,27 +136,8 @@ class ImageUploadService {
       final bytes = await file.readAsBytes();
       if (bytes.isEmpty) return null;
 
-      // 1. Try uploading to Supabase Storage bucket 'logos'
-      try {
-        final client = Supabase.instance.client;
-        final ext = file.path.split('.').last.toLowerCase();
-        final mimeType = (ext == 'png') ? 'image/png' : 'image/jpeg';
-        final fileName = 'prov_${DateTime.now().millisecondsSinceEpoch}_${file.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}';
-        await client.storage.from('logos').uploadBinary(
-          fileName,
-          bytes,
-          fileOptions: FileOptions(contentType: mimeType, upsert: true),
-        );
-        final url = client.storage.from('logos').getPublicUrl(fileName);
-        if (url.isNotEmpty) return url;
-      } catch (_) {
-        // Fallback to Base64 Data URI if storage bucket is unavailable
-      }
-
-      // 2. Base64 Data URL (stored directly in DB logo_url)
-      final base64Str = base64Encode(bytes);
-      final mime = (file.path.toLowerCase().endsWith('.png')) ? 'image/png' : 'image/jpeg';
-      return 'data:$mime;base64,$base64Str';
+      final ext = file.path.split('.').last.toLowerCase();
+      return uploadImageBytes(bytes, extension: ext);
     } catch (e) {
       debugPrint('Error picking image: $e');
       return null;

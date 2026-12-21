@@ -11,14 +11,16 @@ import '../services/insforge_repository.dart';
 import '../services/local_storage_helper.dart';
 import '../services/notification_service.dart';
 
+/// Action selected on the completion step of [KycScreenServiceProviders].
+enum IdCheckResult { dashboard, activate }
+
 /// Privacy-first provider ID image check screen shown immediately after
 /// completing Provider Profile Setup (for all provider categories).
 ///
 /// The uploaded image stays strictly in local memory for the duration of the
 /// animated 10-second check and is never uploaded to public storage.
-/// Completing this step does NOT grant a paid subscription — callers receive
-/// `true` via `Navigator.pop(context, true)` and proceed to plan activation
-/// (₹99/yr Razorpay) if membership is inactive.
+/// Completing this step lets providers enter their dashboard immediately —
+/// paying ₹99/yr is only required when making the store live.
 class KycScreenServiceProviders extends StatefulWidget {
   final String? providerId;
   final String? category;
@@ -824,7 +826,7 @@ class _KycScreenServiceProvidersState extends State<KycScreenServiceProviders>
               ),
               const SizedBox(height: 22),
               Text(
-                'ID Check Complete!',
+                needsPayment ? 'Account Ready!' : 'ID Check Complete!',
                 style: GoogleFonts.poppins(
                   fontSize: 23,
                   fontWeight: FontWeight.bold,
@@ -834,7 +836,7 @@ class _KycScreenServiceProvidersState extends State<KycScreenServiceProviders>
               const SizedBox(height: 8),
               Text(
                 needsPayment
-                    ? 'Your local ID image check on TokenX is complete. Continue below to activate your provider plan (₹99/year).'
+                    ? 'Your local ID image check on TokenX is complete and your provider account is created. Open your dashboard for free — pay ₹99/year only when you are ready to make your store live.'
                     : 'Your local ID image check on TokenX is complete. Your provider dashboard is ready.',
                 textAlign: TextAlign.center,
                 style: GoogleFonts.poppins(
@@ -876,7 +878,8 @@ class _KycScreenServiceProvidersState extends State<KycScreenServiceProviders>
                 width: double.infinity,
                 height: 52,
                 child: ElevatedButton(
-                  onPressed: () => Navigator.pop(context, true),
+                  onPressed: () =>
+                      Navigator.pop(context, IdCheckResult.dashboard),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF0052CC),
                     foregroundColor: Colors.white,
@@ -886,9 +889,7 @@ class _KycScreenServiceProvidersState extends State<KycScreenServiceProviders>
                     elevation: 0,
                   ),
                   child: Text(
-                    needsPayment
-                        ? 'Continue to Plan Activation (₹99/yr)'
-                        : 'Go to Provider Dashboard',
+                    'Go to Provider Dashboard',
                     style: GoogleFonts.poppins(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
@@ -896,6 +897,34 @@ class _KycScreenServiceProvidersState extends State<KycScreenServiceProviders>
                   ),
                 ),
               ),
+              if (needsPayment) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: OutlinedButton(
+                    onPressed: () =>
+                        Navigator.pop(context, IdCheckResult.activate),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF001F5C),
+                      side: const BorderSide(
+                        color: Color(0xFF001F5C),
+                        width: 1.4,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: Text(
+                      'Make Store Live Now (₹99/yr)',
+                      style: GoogleFonts.poppins(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

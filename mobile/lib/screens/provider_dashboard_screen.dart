@@ -32,6 +32,7 @@ import '../services/razorpay_payment_service.dart';
 import '../services/working_hours_helper.dart';
 import '../widgets/provider_membership_card.dart';
 import '../widgets/working_shift_editor.dart';
+import '../widgets/storefront_image_editor_sheet.dart';
 import 'provider_membership_details_screen.dart';
 import 'provider_profile_setup_screen.dart';
 
@@ -223,7 +224,6 @@ class _ProviderDashboardScreenState
             await ProviderRepository().updateProvider(_loadedProviderId!, {
               'is_active': false,
               'is_open': false,
-              'is_verified': false,
             });
             await ProviderRepository().setOpenStatus(_loadedProviderId!, false);
             await NotificationService().notifySubscriptionEnded(
@@ -257,7 +257,6 @@ class _ProviderDashboardScreenState
           await ProviderRepository().updateProvider(_loadedProviderId!, {
             'is_active': false,
             'is_open': false,
-            'is_verified': false,
           });
           await ProviderRepository().setOpenStatus(_loadedProviderId!, false);
         }
@@ -3953,6 +3952,69 @@ class _ProviderDashboardScreenState
                               ),
                             ],
                           ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final existingBytes = await ImageUploadService
+                                    .resolveBytesFromUrlOrDataUri(currentUrl);
+                                if (!dialogCtx.mounted) return;
+                                if (existingBytes == null) {
+                                  _snack(
+                                    'Could not open this image for cropping. Pick a photo from Gallery or Camera.',
+                                  );
+                                  return;
+                                }
+                                final editedBytes =
+                                    await StorefrontImageEditorSheet.show(
+                                  dialogCtx,
+                                  imageBytes: existingBytes,
+                                );
+                                if (editedBytes == null || !dialogCtx.mounted) {
+                                  return;
+                                }
+                                final editedUrl =
+                                    await ImageUploadService.uploadImageBytes(
+                                  editedBytes,
+                                  extension: 'png',
+                                );
+                                if (editedUrl != null &&
+                                    editedUrl.isNotEmpty &&
+                                    dialogCtx.mounted) {
+                                  ctrl.text = editedUrl;
+                                  setDialogState(() {});
+                                }
+                              },
+                              icon: const Icon(
+                                Icons.crop_rotate,
+                                size: 15,
+                                color: Color(0xFF0052CC),
+                              ),
+                              label: Text(
+                                'Adjust & Crop Poster',
+                                style: GoogleFonts.poppins(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 11.5,
+                                  color: const Color(0xFF0052CC),
+                                ),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 8,
+                                  horizontal: 10,
+                                ),
+                                side: const BorderSide(
+                                  color: Color(0xFF93C5FD),
+                                  width: 1.2,
+                                ),
+                                backgroundColor: const Color(0xFFEFF6FF),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
+                            ),
+                          ),
                           const SizedBox(height: 12),
                         ],
                       ),
@@ -3964,8 +4026,8 @@ class _ProviderDashboardScreenState
                         Expanded(
                           child: OutlinedButton.icon(
                             onPressed: () async {
-                              final pickedUrl =
-                                  await ImageUploadService.pickAndUploadImage();
+                              final pickedUrl = await ImageUploadService
+                                  .pickEditAndUploadStorefrontImage(dialogCtx);
                               if (pickedUrl != null && pickedUrl.isNotEmpty) {
                                 ctrl.text = pickedUrl;
                                 setDialogState(() {});
@@ -3995,8 +4057,9 @@ class _ProviderDashboardScreenState
                         Expanded(
                           child: OutlinedButton.icon(
                             onPressed: () async {
-                              final pickedUrl =
-                                  await ImageUploadService.pickAndUploadImage(
+                              final pickedUrl = await ImageUploadService
+                                  .pickEditAndUploadStorefrontImage(
+                                dialogCtx,
                                 source: ImageSource.camera,
                               );
                               if (pickedUrl != null && pickedUrl.isNotEmpty) {

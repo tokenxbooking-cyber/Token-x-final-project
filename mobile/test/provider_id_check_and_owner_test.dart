@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:mobile/globals.dart';
 import 'package:mobile/screens/kyc_screen_service_providers.dart';
 import 'package:mobile/screens/provider_profile_setup_screen.dart';
+import 'package:mobile/widgets/storefront_image_editor_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -95,7 +96,7 @@ void main() {
     testWidgets(
         'uses local image-only flow with honest copy and does not grant free subscription',
         (tester) async {
-      bool? poppedResult;
+      IdCheckResult? poppedResult;
 
       await tester.pumpWidget(
         MaterialApp(
@@ -103,7 +104,7 @@ void main() {
             builder: (context) => Scaffold(
               body: ElevatedButton(
                 onPressed: () async {
-                  poppedResult = await Navigator.push<bool>(
+                  poppedResult = await Navigator.push<IdCheckResult>(
                     context,
                     MaterialPageRoute(
                       builder: (_) => KycScreenServiceProviders(
@@ -140,12 +141,12 @@ void main() {
       expect(find.text('Checking ID Image'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
       expect(find.text('Checking ID Image'), findsOneWidget);
-      expect(find.text('ID Check Complete!'), findsNothing);
+      expect(find.text('Account Ready!'), findsNothing);
 
-      // Completes at 10s without bypassing the ₹99/yr Razorpay paywall.
+      // Completes at 10s without bypassing the ₹99/yr Razorpay store-live paywall.
       await tester.pump(const Duration(seconds: 5));
       for (var i = 0;
-          i < 20 && find.text('ID Check Complete!').evaluate().isEmpty;
+          i < 20 && find.text('Account Ready!').evaluate().isEmpty;
           i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 20)),
@@ -153,17 +154,56 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       }
 
-      expect(find.text('ID Check Complete!'), findsOneWidget);
+      expect(find.text('Account Ready!'), findsOneWidget);
       expect(find.text('Siddharthkumar Gupta'), findsOneWidget);
       expect(find.text('Gupta Salon'), findsOneWidget);
       expect(find.text('Completed on device'), findsOneWidget);
+      expect(find.text('Go to Provider Dashboard'), findsOneWidget);
+      expect(find.text('Make Store Live Now (₹99/yr)'), findsOneWidget);
       expect(isProviderMembershipPaid, isFalse);
       expect(isProviderMembershipActive, isFalse);
 
-      await tester.tap(find.text('Continue to Plan Activation (₹99/yr)'));
+      // Account can open dashboard for free without paying ₹99.
+      await tester.tap(find.text('Go to Provider Dashboard'));
       await tester.pumpAndSettle();
 
-      expect(poppedResult, isTrue);
+      expect(poppedResult, IdCheckResult.dashboard);
+    });
+
+    testWidgets(
+        'StorefrontImageEditorSheet renders crop presets, adjustments, and controls cleanly',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StorefrontImageEditorSheet(imageBytes: samplePng),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Adjust & Crop Storefront Poster'), findsOneWidget);
+      expect(find.text('16:9 Banner'), findsOneWidget);
+      expect(find.text('4:3 Card'), findsOneWidget);
+      expect(find.text('1:1 Square'), findsOneWidget);
+      expect(find.text('Rotate'), findsOneWidget);
+      expect(find.text('Flip'), findsOneWidget);
+      expect(find.text('Zoom'), findsOneWidget);
+      expect(find.text('Brightness'), findsOneWidget);
+      expect(find.text('Contrast'), findsOneWidget);
+      expect(find.text('Apply & Save Poster'), findsOneWidget);
+
+      await tester.tap(find.text('1:1 Square'));
+      await tester.pump();
+      await tester.ensureVisible(find.text('Rotate'));
+      await tester.tap(find.text('Rotate'));
+      await tester.pump();
+      await tester.ensureVisible(find.text('Flip'));
+      await tester.tap(find.text('Flip'));
+      await tester.pump();
+      await tester.ensureVisible(find.text('Reset'));
+      await tester.tap(find.text('Reset'));
+      await tester.pump();
     });
 
     testWidgets('blocks verification start if no ID photo is selected',
