@@ -126,21 +126,28 @@ void main() {
       await tester.tap(find.text('Open ID Check'));
       await tester.pumpAndSettle();
 
-      // Honest, image-only UI without 12-digit number field or UIDAI claims.
-      expect(find.text('Identity Verification'), findsOneWidget);
+      // Honest, formal portal UI without 12-digit field, UIDAI claims, or timer text.
+      expect(find.text('TokenX Verification Portal'), findsOneWidget);
       expect(find.text('12-Digit Aadhaar Number'), findsNothing);
       expect(find.textContaining('UIDAI'), findsNothing);
+      expect(find.textContaining('Government of India'), findsNothing);
       expect(find.textContaining('medical practitioner'), findsNothing);
+      expect(find.textContaining('10s'), findsNothing);
+      expect(find.textContaining('10-second'), findsNothing);
       expect(find.text('Image Ready'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Verify Image (10s)'));
-      await tester.tap(find.text('Verify Image (10s)'));
+      await tester.ensureVisible(find.text('Submit & Verify'));
+      await tester.tap(find.text('Submit & Verify'));
       await tester.pump();
 
-      // Active scanning screen right after start (still not done at 5s).
-      expect(find.text('Checking ID Image'), findsOneWidget);
+      // Shows only "Verifying..." with no countdown timer, seconds, or percentage.
+      expect(find.text('Verifying...'), findsWidgets);
+      expect(find.textContaining('remaining'), findsNothing);
+      expect(find.textContaining('10s'), findsNothing);
+      expect(find.textContaining('10-second'), findsNothing);
+      expect(find.textContaining('%'), findsNothing);
       await tester.pump(const Duration(seconds: 5));
-      expect(find.text('Checking ID Image'), findsOneWidget);
+      expect(find.text('Verifying...'), findsWidgets);
       expect(find.text('Account Ready!'), findsNothing);
 
       // Completes at 10s without bypassing the ₹99/yr Razorpay store-live paywall.
@@ -193,6 +200,7 @@ void main() {
       expect(find.text('Contrast'), findsOneWidget);
       expect(find.text('Apply & Save Poster'), findsOneWidget);
 
+      await tester.ensureVisible(find.text('1:1 Square'));
       await tester.tap(find.text('1:1 Square'));
       await tester.pump();
       await tester.ensureVisible(find.text('Rotate'));
@@ -218,15 +226,15 @@ void main() {
       );
       await tester.pump();
 
-      await tester.ensureVisible(find.text('Verify Image (10s)'));
-      await tester.tap(find.text('Verify Image (10s)'));
+      await tester.ensureVisible(find.text('Submit & Verify'));
+      await tester.tap(find.text('Submit & Verify'));
       await tester.pump();
 
       expect(
         find.text('Please upload a clear photo of your Aadhaar card first.'),
         findsOneWidget,
       );
-      expect(find.text('Checking ID Image'), findsNothing);
+      expect(find.text('Verifying...'), findsNothing);
     });
   });
 }
