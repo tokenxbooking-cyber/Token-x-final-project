@@ -60,9 +60,11 @@ void main() {
             'Missing Firebase compile-time config (--dart-define-from-file=../.env.local)',
           );
         }
-        await Firebase.initializeApp(
-          options: DefaultFirebaseOptions.currentPlatform,
-        );
+        if (Firebase.apps.isEmpty) {
+          await Firebase.initializeApp(
+            options: DefaultFirebaseOptions.currentPlatform,
+          );
+        }
       },
     );
 

@@ -44,6 +44,8 @@ mobile/.packages
 *.base64.txt
 key.properties
 play-service-account.json
+google-services.json
+mobile/android/app/google-services.json
 firebase-debug.log*
 
 # IDE
