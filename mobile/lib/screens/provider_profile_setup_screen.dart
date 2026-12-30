@@ -1021,11 +1021,26 @@ class _ProviderProfileSetupScreenState
                     height: 48,
                     child: ElevatedButton.icon(
                       onPressed: () async {
+                        String? codeToRedeem =
+                            isPromoApplied ? appliedPromoCode : null;
+                        int daysToRedeem = appliedPromoDays;
+                        if (codeToRedeem == null && promoCtrl.text.isNotEmpty) {
+                          final raw = promoCtrl.text;
+                          final days = resolveProviderPromoDurationDays(raw);
+                          if (days == null) {
+                            setSheetState(() {
+                              promoError = promoValidationErrorMessage(raw);
+                            });
+                            return;
+                          }
+                          codeToRedeem = raw;
+                          daysToRedeem = days;
+                        }
                         Navigator.pop(ctx);
-                        if (isPromoApplied && appliedPromoCode != null) {
-                          final code = appliedPromoCode!;
-                          final days = appliedPromoDays > 0
-                              ? appliedPromoDays
+                        if (codeToRedeem != null) {
+                          final code = codeToRedeem;
+                          final days = daysToRedeem > 0
+                              ? daysToRedeem
                               : kProviderSubscriptionDurationDays;
                           final now = DateTime.now();
                           final expiry = now.add(Duration(days: days));

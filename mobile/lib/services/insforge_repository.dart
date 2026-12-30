@@ -533,18 +533,37 @@ class ProfileRepository {
 //  Providers
 // ─────────────────────────────────────────────────────────────────────────────
 class ProviderRepository {
-  /// Get all providers, optionally filtered by category
-  Future<List<Map<String, dynamic>>> getAll({String? category}) async {
+  /// True only when a provider row has an active/live membership listing.
+  static bool isLiveProvider(Map<String, dynamic> row) =>
+      row['is_active'] == true;
+
+  /// Get providers, optionally filtered by category.
+  /// By default returns only live/active providers (`is_active == true`) so
+  /// unpaid storefronts never appear in customer discovery.
+  Future<List<Map<String, dynamic>>> getAll({
+    String? category,
+    bool includeInactive = false,
+  }) async {
     final normCat = (category != null && category.isNotEmpty && category != 'All')
         ? category.trim()
         : 'all';
-    return LocalBackupService.instance.guardListRead(
-      cacheKey: 'providers_$normCat',
-      fetchLive: () => _fetchAllRemote(category: category),
+    final cacheKey = includeInactive
+        ? 'providers_all_raw_$normCat'
+        : 'providers_live_$normCat';
+    final rows = await LocalBackupService.instance.guardListRead(
+      cacheKey: cacheKey,
+      fetchLive: () => _fetchAllRemote(
+        category: category,
+        includeInactive: includeInactive,
+      ),
     );
+    return includeInactive ? rows : rows.where(isLiveProvider).toList();
   }
 
-  Future<List<Map<String, dynamic>>> _fetchAllRemote({String? category}) async {
+  Future<List<Map<String, dynamic>>> _fetchAllRemote({
+    String? category,
+    bool includeInactive = false,
+  }) async {
     bool anyQuerySucceeded = false;
     Object? lastError;
 
@@ -555,7 +574,9 @@ class ProviderRepository {
       }
       final rows = await query.execute().timeout(const Duration(seconds: 10));
       anyQuerySucceeded = true;
-      if (rows.isNotEmpty) return rows;
+      if (rows.isNotEmpty) {
+        return includeInactive ? rows : rows.where(isLiveProvider).toList();
+      }
     } catch (e) {
       lastError = e;
     }
@@ -577,7 +598,10 @@ class ProviderRepository {
         anyQuerySucceeded = true;
         final decoded = jsonDecode(res.body);
         if (decoded is List) {
-          return List<Map<String, dynamic>>.from(decoded);
+          final parsed = List<Map<String, dynamic>>.from(decoded);
+          return includeInactive
+              ? parsed
+              : parsed.where(isLiveProvider).toList();
         }
       } else {
         lastError ??= InsForgeException(res.statusCode, 'Failed to fetch providers');
@@ -1286,6 +1310,13 @@ class BookingRepository {
   }) async {
     final custUuid = isUuid(customerId) ? customerId : firebaseUidToUuid(customerId);
     final provUuid = isUuid(providerId) ? providerId : firebaseUidToUuid(providerId);
+
+    // Block bookings for providers whose membership is unpaid/inactive.
+    final providerRow = await ProviderRepository().getById(provUuid);
+    if (providerRow != null && !ProviderRepository.isLiveProvider(providerRow)) {
+      throw StateError('This provider is not currently accepting bookings.');
+    }
+
     final dateStr = (queueDate ?? DateTime.now())
         .toIso8601String()
         .substring(0, 10); // YYYY-MM-DD

@@ -210,7 +210,7 @@ class _IndividualMyServicesScreenState
       description: s.description,
       price: s.price,
       durationMinutes: s.durationMinutes,
-      isAvailable: s.isAvailable,
+      isAvailable: true,
       imageUrl: s.imageUrl,
       icon: s.icon,
       color: s.color,

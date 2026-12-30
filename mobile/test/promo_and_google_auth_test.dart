@@ -67,7 +67,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('₹20.00'), findsOneWidget);
-      expect(find.text('Pay ₹20 via Razorpay (Token-X)'), findsOneWidget);
+      expect(find.text('Pay ₹20'), findsOneWidget);
 
       // Lowercase must be rejected
       await tester.enterText(find.byType(TextField), 'freeforyou');
@@ -94,7 +94,7 @@ void main() {
       await tester.tap(find.byTooltip('Remove promo code'));
       await tester.pump();
       expect(find.text('₹20.00'), findsOneWidget);
-      expect(find.text('Pay ₹20 via Razorpay (Token-X)'), findsOneWidget);
+      expect(find.text('Pay ₹20'), findsOneWidget);
     });
 
     testWidgets('ProviderMembershipDetailsScreen accepts exact FREEFORYOU for 1 Year Free',

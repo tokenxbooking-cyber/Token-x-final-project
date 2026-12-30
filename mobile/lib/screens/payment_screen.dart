@@ -104,9 +104,31 @@ class _PaymentScreenState extends State<PaymentScreen> {
   Future<void> _payWithRazorpay() async {
     if (_isProcessing) return;
 
+    // If user typed a promo code but tapped Pay without tapping Apply,
+    // validate and honor/block it before opening Checkout.
+    if (!_isPromoApplied && _promoCtrl.text.isNotEmpty) {
+      final raw = _promoCtrl.text;
+      if (isValidBookingFreePromoCode(raw)) {
+        setState(() {
+          _isPromoApplied = true;
+          _promoError = null;
+          _statusMessage = null;
+          _isError = false;
+        });
+        await _confirmFreeBookingWithPromo();
+        return;
+      }
+      setState(() {
+        _promoError = promoValidationErrorMessage(raw);
+        _statusMessage = null;
+        _isError = false;
+      });
+      return;
+    }
+
     setState(() {
       _isProcessing = true;
-      _statusMessage = 'Opening Token-X Razorpay Checkout...';
+      _statusMessage = 'Opening Checkout...';
       _isError = false;
     });
 
@@ -208,9 +230,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
       if (!mounted) return;
       setState(() {
         _isProcessing = false;
-        _statusMessage = isPromo
-            ? 'Could not confirm your free token right now. Please try again.'
-            : 'Payment received, but your token could not be confirmed right now. Please check Bookings or contact support.';
+        _statusMessage = e is StateError
+            ? e.message.toString()
+            : (isPromo
+                ? 'Could not confirm your free token right now. Please try again.'
+                : 'Payment received, but your token could not be confirmed right now. Please check Bookings or contact support.');
         _isError = true;
       });
     }
@@ -305,7 +329,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                         : '₹${_effectivePayableAmount.toStringAsFixed(2)} → Token-X',
                     _isPromoApplied
                         ? 'Token booking fee waived — no payment required'
-                        : 'Pay online via Razorpay (UPI, Cards, Netbanking) to reserve your token',
+                        : 'Pay online via UPI, Cards, or Netbanking to reserve your token',
                     _isPromoApplied
                         ? Icons.card_giftcard
                         : Icons.confirmation_number_outlined,
@@ -494,7 +518,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
             ),
             const SizedBox(height: 18),
 
-            // ── Checkout Card (Razorpay or Free Promo) ────────────────────
+            // ── Checkout Card (Checkout or Free Promo) ───────────────────
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(18),
@@ -522,25 +546,21 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 children: [
                   Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: _isPromoApplied
-                              ? const Color(0xFFECFDF5)
-                              : const Color(0xFFEFF6FF),
-                          borderRadius: BorderRadius.circular(12),
+                      if (_isPromoApplied) ...[
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFECFDF5),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(
+                            Icons.card_giftcard,
+                            color: Color(0xFF059669),
+                            size: 24,
+                          ),
                         ),
-                        child: Icon(
-                          _isPromoApplied
-                              ? Icons.card_giftcard
-                              : Icons.shield_outlined,
-                          color: _isPromoApplied
-                              ? const Color(0xFF059669)
-                              : const Color(0xFF0052CC),
-                          size: 24,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
+                        const SizedBox(width: 12),
+                      ],
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -548,7 +568,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                             Text(
                               _isPromoApplied
                                   ? 'Free Token Checkout'
-                                  : 'Razorpay Checkout · Token-X',
+                                  : 'Checkout',
                               style: GoogleFonts.poppins(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,
@@ -598,7 +618,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                       label: Text(
                         _isPromoApplied
                             ? 'Confirm Free Token (₹0)'
-                            : 'Pay ₹${widget.payableAmount.toStringAsFixed(0)} via Razorpay (Token-X)',
+                            : 'Pay ₹${widget.payableAmount.toStringAsFixed(0)}',
                         style: GoogleFonts.poppins(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
@@ -683,7 +703,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                     size: 15, color: Color(0xFF059669)),
                 const SizedBox(width: 6),
                 Text(
-                  'Secured by Razorpay Checkout · Token-X',
+                  'Secured Checkout',
                   style: GoogleFonts.poppins(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w500,

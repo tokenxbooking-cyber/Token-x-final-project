@@ -194,13 +194,36 @@ class _ProviderMembershipDetailsScreenState
 
   Future<void> _handleRenewOrActivate() async {
     if (_isProcessing) return;
+
+    // Auto-validate/apply typed promo code even if user skipped tapping Apply.
+    String? promoToRedeem = _isPromoApplied ? _appliedPromoCode : null;
+    int promoDaysToRedeem = _appliedPromoDays;
+    if (promoToRedeem == null && _promoCtrl.text.isNotEmpty) {
+      final raw = _promoCtrl.text;
+      final days = resolveProviderPromoDurationDays(raw);
+      if (days == null) {
+        setState(() {
+          _promoError = promoValidationErrorMessage(raw);
+        });
+        return;
+      }
+      setState(() {
+        _isPromoApplied = true;
+        _appliedPromoCode = raw;
+        _appliedPromoDays = days;
+        _promoError = null;
+      });
+      promoToRedeem = raw;
+      promoDaysToRedeem = days;
+    }
+
     setState(() => _isProcessing = true);
 
     try {
-      if (_isPromoApplied && _appliedPromoCode != null) {
-        final code = _appliedPromoCode!;
-        final days = _appliedPromoDays > 0
-            ? _appliedPromoDays
+      if (promoToRedeem != null) {
+        final code = promoToRedeem;
+        final days = promoDaysToRedeem > 0
+            ? promoDaysToRedeem
             : kProviderSubscriptionDurationDays;
         await _activateMembership(
           amount: 0.0,

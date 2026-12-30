@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'dart:async';
 import '../services/insforge_repository.dart';
-import '../services/crash_shield_service.dart';
 import '../services/notification_service.dart';
 import '../services/auth_service.dart';
 import '../globals.dart';
@@ -47,7 +46,6 @@ class _LiveQueueTrackingScreenState extends State<LiveQueueTrackingScreen>
   String _servingTokenDisplay = '';  // e.g. 'DR-004'
   List<Map<String, dynamic>> _queueSnapshot = [];
   bool _smsNotifications = true;
-  bool _isCancelling = false;
   int _selectedIndex = 2;
   String _liveProviderName = '';
   String _liveServiceName = '';
@@ -177,35 +175,6 @@ class _LiveQueueTrackingScreenState extends State<LiveQueueTrackingScreen>
       }
     } catch (_) {
       if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  Future<void> _cancelBooking() async {
-    if (widget.bookingId.isEmpty) return;
-    setState(() => _isCancelling = true);
-    try {
-      await BookingRepository().updateStatus(widget.bookingId, 'cancelled');
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Booking cancelled.')));
-      Navigator.pushReplacement(
-          context, MaterialPageRoute(builder: (_) => const HomeScreen()));
-    } catch (e, st) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            CrashShieldService.instance.reportAndFormat(
-              'booking_cancel',
-              e,
-              stack: st,
-              fallback: 'Could not cancel booking right now. Please try again.',
-            ),
-          ),
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _isCancelling = false);
     }
   }
 
@@ -577,58 +546,38 @@ class _LiveQueueTrackingScreenState extends State<LiveQueueTrackingScreen>
                 activeColor: const Color(0xFF0052CC)),
           ]),
           const Divider(height: 24, color: Color(0xFFE4E2E1)),
-          SizedBox(
+          Container(
             width: double.infinity,
-            height: 48,
-            child: OutlinedButton.icon(
-              onPressed: _isCancelling ? null : _showCancelDialog,
-              icon: _isCancelling
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.cancel_outlined, size: 18),
-              label: Text('Cancel Booking',
-                  style: GoogleFonts.poppins(
-                      fontSize: 14, fontWeight: FontWeight.w600)),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFFDC2626),
-                side: const BorderSide(color: Color(0xFFDC2626)),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-              ),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF7ED),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFFED7AA)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.info_outline,
+                  size: 16,
+                  color: Color(0xFFC2410C),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'No cancellations permitted. Unused tokens auto-postpone for 30 days, then expire.',
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      color: const Color(0xFF9A3412),
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ]),
       );
-
-  void _showCancelDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Cancel Booking?',
-            style: GoogleFonts.poppins(fontWeight: FontWeight.bold)),
-        content: Text(
-            'Cancel token $_myTokenDisplay? This cannot be undone.',
-            style: GoogleFonts.poppins(fontSize: 14)),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Keep')),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              _cancelBooking();
-            },
-            style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFDC2626),
-                foregroundColor: Colors.white),
-            child: const Text('Yes, Cancel'),
-          ),
-        ],
-      ),
-    );
-  }
 
   Widget _terminalState({
     required IconData icon,

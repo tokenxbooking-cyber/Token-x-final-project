@@ -1779,38 +1779,41 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
                   ],
                 ),
                 child: ElevatedButton(
-                  onPressed: () {
-                    final selectedDate = _dates.isNotEmpty && _selectedDateIndex < _dates.length
-                        ? (_dates[_selectedDateIndex]['full'] ??
-                            '${_dates[_selectedDateIndex]['day']} ${_dates[_selectedDateIndex]['date']}')
-                        : 'Today';
-                    final selectedTime = _times.isNotEmpty && _selectedTimeIndex < _times.length
-                        ? _times[_selectedTimeIndex]['time'] as String
-                        : '10:00 AM';
-                    final selectedQueueDate =
-                        DateTime.now().add(Duration(days: _selectedDateIndex));
+                  onPressed: (_provider != null && !_provider!.isActive)
+                      ? null
+                      : () {
+                          final selectedDate = _dates.isNotEmpty && _selectedDateIndex < _dates.length
+                              ? (_dates[_selectedDateIndex]['full'] ??
+                                  '${_dates[_selectedDateIndex]['day']} ${_dates[_selectedDateIndex]['date']}')
+                              : 'Today';
+                          final selectedTime = _times.isNotEmpty && _selectedTimeIndex < _times.length
+                              ? _times[_selectedTimeIndex]['time'] as String
+                              : '10:00 AM';
+                          final selectedQueueDate =
+                              DateTime.now().add(Duration(days: _selectedDateIndex));
 
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => BookingConfirmationScreen(
-                          serviceFee: _serviceFee,
-                          serviceName: _selectedServiceName,
-                          selectedServices: _selectedServiceItems,
-                          providerId: _provider?.id ?? _activeService.id,
-                          providerName: _getProviderName(),
-                          category: _getCategoryName(),
-                          bookingDate: selectedDate,
-                          queueDate: selectedQueueDate,
-                          bookingTime: selectedTime,
-                          isProviderOpen: _provider?.isOpen ?? false,
-                        ),
-                      ),
-                    );
-                  },
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => BookingConfirmationScreen(
+                                serviceFee: _serviceFee,
+                                serviceName: _selectedServiceName,
+                                selectedServices: _selectedServiceItems,
+                                providerId: _provider?.id ?? _activeService.id,
+                                providerName: _getProviderName(),
+                                category: _getCategoryName(),
+                                bookingDate: selectedDate,
+                                queueDate: selectedQueueDate,
+                                bookingTime: selectedTime,
+                                isProviderOpen: _provider?.isOpen ?? false,
+                              ),
+                            ),
+                          );
+                        },
                   style: ElevatedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 32),
                     backgroundColor: const Color(0xFF0052CC),
+                    disabledBackgroundColor: const Color(0xFF94A3B8),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(999),
                     ),
@@ -1822,13 +1825,15 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
                     children: [
                       Flexible(
                         child: Text(
-                          _activeService.isFoodService
-                              ? 'Confirm $_orderType Token (₹${_calculatedTotal.toStringAsFixed(0)})'
-                              : (_selectedServiceItems.length > 1
-                                  ? 'Book ${_selectedServiceItems.length} Services (1 Token)'
-                                  : ((_provider?.isOpen ?? false)
-                                      ? 'Confirm Time Slot'
-                                      : 'Schedule Advance Slot')),
+                          (_provider != null && !_provider!.isActive)
+                              ? 'Currently Not Accepting Bookings'
+                              : (_activeService.isFoodService
+                                  ? 'Confirm $_orderType Token (₹${_calculatedTotal.toStringAsFixed(0)})'
+                                  : (_selectedServiceItems.length > 1
+                                      ? 'Book ${_selectedServiceItems.length} Services (1 Token)'
+                                      : ((_provider?.isOpen ?? false)
+                                          ? 'Confirm Time Slot'
+                                          : 'Schedule Advance Slot'))),
                           style: GoogleFonts.poppins(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
@@ -1840,9 +1845,11 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen> {
                       ),
                       const SizedBox(width: 12),
                       Icon(
-                        (_provider?.isOpen ?? false)
-                            ? Icons.arrow_forward_rounded
-                            : Icons.calendar_month_rounded,
+                        (_provider != null && !_provider!.isActive)
+                            ? Icons.block_rounded
+                            : ((_provider?.isOpen ?? false)
+                                ? Icons.arrow_forward_rounded
+                                : Icons.calendar_month_rounded),
                         color: Colors.white,
                         size: 20,
                       ),

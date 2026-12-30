@@ -102,6 +102,26 @@ class _ProviderDashboardScreenState
     _snack(_isQueueOpen ? '● Store & Queue OPEN' : '🔒 Store & Queue CLOSED');
   }
 
+  bool get _canOperateQueue => _isMembershipActive && _isQueueOpen;
+
+  bool _ensureCanOperateQueue() {
+    if (!_isMembershipActive) {
+      if (_isQueueOpen) {
+        setState(() => _isQueueOpen = false);
+        if (_loadedProviderId != null) {
+          ProviderRepository().setOpenStatus(_loadedProviderId!, false);
+        }
+      }
+      _showMembershipPaywallDialog();
+      return false;
+    }
+    if (!_isQueueOpen) {
+      _snack('Open your store first to serve customers.');
+      return false;
+    }
+    return true;
+  }
+
   // Mock queue tokens (simulating real data)
   final List<_MockToken> _tokens = [];
 
@@ -559,6 +579,7 @@ class _ProviderDashboardScreenState
     required String service,
     required double defaultAmount,
   }) async {
+    if (!_ensureCanOperateQueue()) return false;
     final b = _rawBookings.firstWhere((bk) => bk['id'] == bookingId, orElse: () => <String, dynamic>{});
     if (b['status'] == 'expired' || isBookingExpired(b)) {
       _snack('⚠️ Expired appointments cannot be completed.');
@@ -838,6 +859,7 @@ class _ProviderDashboardScreenState
   }
 
   void _completeServingToken() async {
+    if (!_ensureCanOperateQueue()) return;
     final serv = _servingToken;
     if (serv == null) return;
 
@@ -856,6 +878,7 @@ class _ProviderDashboardScreenState
   }
 
   void _callNext() async {
+    if (!_ensureCanOperateQueue()) return;
     final serv = _servingToken;
     final nextWait = _waitingTokens.firstOrNull ?? _heldTokens.firstOrNull;
 
@@ -891,6 +914,7 @@ class _ProviderDashboardScreenState
   }
 
   void _resumeToken(_MockToken t) async {
+    if (!_ensureCanOperateQueue()) return;
     final serv = _servingToken;
     if (serv != null) {
       await BookingRepository().updateStatus(serv.id, 'postponed');
@@ -902,6 +926,7 @@ class _ProviderDashboardScreenState
   }
 
   void _holdToken() async {
+    if (!_ensureCanOperateQueue()) return;
     final serv = _servingToken;
     if (serv != null) {
       await BookingRepository().updateStatus(serv.id, 'postponed');
@@ -911,6 +936,7 @@ class _ProviderDashboardScreenState
   }
 
   void _skipToken() async {
+    if (!_ensureCanOperateQueue()) return;
     final serv = _servingToken;
     final nextWait = _waitingTokens.firstOrNull ?? _heldTokens.firstOrNull;
 
@@ -1586,7 +1612,7 @@ class _ProviderDashboardScreenState
             Row(
               children: [
                 ElevatedButton.icon(
-                  onPressed: _completeServingToken,
+                  onPressed: _canOperateQueue ? _completeServingToken : null,
                   icon: const Icon(Icons.circle, size: 12),
                   label: const Text('Complete & Settle Payment'),
                   style: ElevatedButton.styleFrom(
@@ -1603,7 +1629,7 @@ class _ProviderDashboardScreenState
             ),
           ] else
             Text(
-              _isQueueOpen ? 'No token currently serving' : 'Queue is closed',
+              _canOperateQueue ? 'No token currently serving' : 'Queue is closed',
               style: GoogleFonts.poppins(
                   color: Colors.white70, fontSize: 16),
             ),
@@ -1632,7 +1658,7 @@ class _ProviderDashboardScreenState
                   ],
                 ),
                 ElevatedButton(
-                  onPressed: _isQueueOpen ? _callNext : null,
+                  onPressed: _canOperateQueue ? _callNext : null,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF00E676),
                     foregroundColor: const Color(0xFF001F5C),
@@ -1710,7 +1736,7 @@ class _ProviderDashboardScreenState
                   'Call Next',
                   Icons.skip_next_rounded,
                   const Color(0xFF0052CC),
-                  _isQueueOpen && _waitingTokens.isNotEmpty
+                  _canOperateQueue && _waitingTokens.isNotEmpty
                       ? _callNext
                       : null,
                 ),
@@ -1721,7 +1747,7 @@ class _ProviderDashboardScreenState
                   'Hold',
                   Icons.pause_circle_outline,
                   const Color(0xFFD97706),
-                  _servingToken != null ? _holdToken : null,
+                  _canOperateQueue && _servingToken != null ? _holdToken : null,
                 ),
               ),
               const SizedBox(width: 10),
@@ -1730,7 +1756,9 @@ class _ProviderDashboardScreenState
                   'Skip',
                   Icons.fast_forward_rounded,
                   const Color(0xFF7C3AED),
-                  _servingToken != null && _waitingTokens.isNotEmpty
+                  _canOperateQueue &&
+                          _servingToken != null &&
+                          _waitingTokens.isNotEmpty
                       ? _skipToken
                       : null,
                 ),
@@ -1980,15 +2008,16 @@ class _ProviderDashboardScreenState
 
   // ── Task Mode: Status Card ─────────────────────────────────────────────────
   Widget _buildTaskStatusCard() {
+    final isLiveOpen = _canOperateQueue;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: _isQueueOpen
+        color: isLiveOpen
             ? const Color(0xFF059669).withValues(alpha: 0.08)
             : const Color(0xFFBA1A1A).withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: _isQueueOpen
+          color: isLiveOpen
               ? const Color(0xFF059669).withValues(alpha: 0.3)
               : const Color(0xFFBA1A1A).withValues(alpha: 0.3),
         ),
@@ -2002,7 +2031,7 @@ class _ProviderDashboardScreenState
               height: 12,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: _isQueueOpen
+                color: isLiveOpen
                     ? const Color(0xFF059669)
                     : const Color(0xFFBA1A1A),
               ),
@@ -2011,18 +2040,18 @@ class _ProviderDashboardScreenState
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              _isQueueOpen
+              isLiveOpen
                   ? 'You are AVAILABLE for new bookings'
                   : 'You are OFFLINE — not accepting bookings',
               style: GoogleFonts.poppins(
                   fontWeight: FontWeight.w600,
-                  color: _isQueueOpen
+                  color: isLiveOpen
                       ? const Color(0xFF059669)
                       : const Color(0xFFBA1A1A)),
             ),
           ),
           Switch(
-            value: _isQueueOpen,
+            value: isLiveOpen,
             activeColor: const Color(0xFF059669),
             onChanged: (v) => _toggleQueueOpen(v),
           ),
@@ -2482,19 +2511,26 @@ class _ProviderDashboardScreenState
                 Expanded(
                     child: _actionBtn('Call Next', Icons.skip_next_rounded,
                         const Color(0xFF0052CC),
-                        _isQueueOpen && (_waitingTokens.isNotEmpty || _heldTokens.isNotEmpty)
+                        _canOperateQueue &&
+                                (_waitingTokens.isNotEmpty ||
+                                    _heldTokens.isNotEmpty)
                             ? _callNext
                             : null)),
                 const SizedBox(width: 8),
                 Expanded(
                     child: _actionBtn('Hold', Icons.pause_circle_outline,
                         const Color(0xFFD97706),
-                        _servingToken != null ? _holdToken : null)),
+                        _canOperateQueue && _servingToken != null
+                            ? _holdToken
+                            : null)),
                 const SizedBox(width: 8),
                 Expanded(
                     child: _actionBtn('Skip', Icons.fast_forward_rounded,
                         const Color(0xFF7C3AED),
-                        _servingToken != null && (_waitingTokens.isNotEmpty || _heldTokens.isNotEmpty)
+                        _canOperateQueue &&
+                                _servingToken != null &&
+                                (_waitingTokens.isNotEmpty ||
+                                    _heldTokens.isNotEmpty)
                             ? _skipToken
                             : null)),
               ],
@@ -2521,11 +2557,14 @@ class _ProviderDashboardScreenState
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () {
+          if (!_ensureCanOperateQueue()) return;
           // In real app: add walk-in token
           _snack('Walk-in token added');
         },
-        backgroundColor: const Color(0xFF0052CC),
-        icon: const Icon(Icons.add, color: Colors.white),
+        backgroundColor:
+            _canOperateQueue ? const Color(0xFF0052CC) : const Color(0xFF94A3B8),
+        icon: Icon(_canOperateQueue ? Icons.add : Icons.lock_outline,
+            color: Colors.white),
         label: Text('Walk-in Token',
             style: GoogleFonts.poppins(
                 color: Colors.white, fontWeight: FontWeight.bold)),
@@ -2682,67 +2721,91 @@ class _ProviderDashboardScreenState
               ),
               if (isServing) ...[
                 const SizedBox(height: 6),
-                GestureDetector(
-                  onTap: _completeServingToken,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF059669)
-                          .withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
+                Opacity(
+                  opacity: _canOperateQueue ? 1.0 : 0.45,
+                  child: GestureDetector(
+                    onTap: _completeServingToken,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: (_canOperateQueue
+                                ? const Color(0xFF059669)
+                                : const Color(0xFF64748B))
+                            .withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text('Complete & Settle',
+                          style: GoogleFonts.poppins(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: _canOperateQueue
+                                  ? const Color(0xFF059669)
+                                  : const Color(0xFF64748B))),
                     ),
-                    child: Text('Complete & Settle',
-                        style: GoogleFonts.poppins(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: const Color(0xFF059669))),
                   ),
                 ),
               ] else if (t.status == _TokenStatus.held) ...[
                 const SizedBox(height: 6),
-                GestureDetector(
-                  onTap: () => _resumeToken(t),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0052CC)
-                          .withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.play_arrow,
-                            size: 12, color: Color(0xFF0052CC)),
-                        const SizedBox(width: 2),
-                        Text('Resume',
-                            style: GoogleFonts.poppins(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: const Color(0xFF0052CC))),
-                      ],
+                Opacity(
+                  opacity: _canOperateQueue ? 1.0 : 0.45,
+                  child: GestureDetector(
+                    onTap: () => _resumeToken(t),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: (_canOperateQueue
+                                ? const Color(0xFF0052CC)
+                                : const Color(0xFF64748B))
+                            .withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.play_arrow,
+                              size: 12,
+                              color: _canOperateQueue
+                                  ? const Color(0xFF0052CC)
+                                  : const Color(0xFF64748B)),
+                          const SizedBox(width: 2),
+                          Text('Resume',
+                              style: GoogleFonts.poppins(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: _canOperateQueue
+                                      ? const Color(0xFF0052CC)
+                                      : const Color(0xFF64748B))),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ] else if (t.status == _TokenStatus.waiting) ...[
                 const SizedBox(height: 6),
-                GestureDetector(
-                  onTap: () => _resumeToken(t),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0052CC)
-                          .withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
+                Opacity(
+                  opacity: _canOperateQueue ? 1.0 : 0.45,
+                  child: GestureDetector(
+                    onTap: () => _resumeToken(t),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: (_canOperateQueue
+                                ? const Color(0xFF0052CC)
+                                : const Color(0xFF64748B))
+                            .withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text('Call Now',
+                          style: GoogleFonts.poppins(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: _canOperateQueue
+                                  ? const Color(0xFF0052CC)
+                                  : const Color(0xFF64748B))),
                     ),
-                    child: Text('Call Now',
-                        style: GoogleFonts.poppins(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: const Color(0xFF0052CC))),
                   ),
                 ),
               ],
@@ -4368,7 +4431,9 @@ class _ProviderDashboardScreenState
                                   ),
                                 ),
                                 Text(
-                                  'FREE / 1 Mo',
+                                  appliedPromoDays >= 365
+                                      ? 'FREE / 1 Yr'
+                                      : 'FREE / 1 Mo',
                                   style: GoogleFonts.poppins(
                                     fontSize: 16,
                                     fontWeight: FontWeight.bold,
@@ -4629,15 +4694,32 @@ class _ProviderDashboardScreenState
                         height: 48,
                         child: ElevatedButton.icon(
                           onPressed: () {
-                            Navigator.pop(ctx);
                             if (isPromoApplied && appliedPromoCode != null) {
+                              Navigator.pop(ctx);
                               _activateFreeMembershipWithPromo(
                                 appliedPromoCode!,
                                 durationDays: appliedPromoDays,
                               );
-                            } else {
-                              _payProviderSubscription();
+                              return;
                             }
+                            final raw = promoCtrl.text;
+                            if (raw.isNotEmpty) {
+                              final days = resolveProviderPromoDurationDays(raw);
+                              if (days != null) {
+                                Navigator.pop(ctx);
+                                _activateFreeMembershipWithPromo(
+                                  raw,
+                                  durationDays: days,
+                                );
+                                return;
+                              }
+                              setSheetState(() {
+                                promoError = promoValidationErrorMessage(raw);
+                              });
+                              return;
+                            }
+                            Navigator.pop(ctx);
+                            _payProviderSubscription();
                           },
                           icon: Icon(
                             isPromoApplied ? Icons.card_membership : Icons.payment,
@@ -4756,7 +4838,9 @@ class _ProviderDashboardScreenState
                                   ),
                                 ),
                                 Text(
-                                  'FREE / 1 Mo',
+                                  appliedPromoDays >= 365
+                                      ? 'FREE / 1 Yr'
+                                      : 'FREE / 1 Mo',
                                   style: GoogleFonts.poppins(
                                     fontSize: 16,
                                     fontWeight: FontWeight.bold,
@@ -4999,15 +5083,32 @@ class _ProviderDashboardScreenState
                         height: 48,
                         child: ElevatedButton.icon(
                           onPressed: () {
-                            Navigator.pop(ctx);
                             if (isPromoApplied && appliedPromoCode != null) {
+                              Navigator.pop(ctx);
                               _activateFreeMembershipWithPromo(
                                 appliedPromoCode!,
                                 durationDays: appliedPromoDays,
                               );
-                            } else {
-                              _payProviderSubscription();
+                              return;
                             }
+                            final raw = promoCtrl.text;
+                            if (raw.isNotEmpty) {
+                              final days = resolveProviderPromoDurationDays(raw);
+                              if (days != null) {
+                                Navigator.pop(ctx);
+                                _activateFreeMembershipWithPromo(
+                                  raw,
+                                  durationDays: days,
+                                );
+                                return;
+                              }
+                              setSheetState(() {
+                                promoError = promoValidationErrorMessage(raw);
+                              });
+                              return;
+                            }
+                            Navigator.pop(ctx);
+                            _payProviderSubscription();
                           },
                           icon: Icon(
                             isPromoApplied ? Icons.card_membership : Icons.payment,

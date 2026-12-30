@@ -33,6 +33,26 @@ class _IndividualQueueManagementScreenState
   bool _isActing = false;
   bool _isQueueOpen = false;
 
+  bool get _canOperateQueue => isProviderMembershipActive && _isQueueOpen;
+
+  bool _ensureCanOperateQueue() {
+    if (!isProviderMembershipActive) {
+      if (_isQueueOpen) {
+        setState(() => _isQueueOpen = false);
+        if (_providerId != null) {
+          ProviderRepository().setOpenStatus(_providerId!, false);
+        }
+      }
+      _showMembershipPaywallDialog();
+      return false;
+    }
+    if (!_isQueueOpen) {
+      _snack('Open your store first to serve customers.');
+      return false;
+    }
+    return true;
+  }
+
   void _toggleQueueOpen(bool targetState) {
     if (targetState && !isProviderMembershipActive) {
       if (_isQueueOpen) {
@@ -237,11 +257,26 @@ class _IndividualQueueManagementScreenState
             ),
             ElevatedButton.icon(
               onPressed: () async {
+                String? codeToRedeem =
+                    isPromoApplied ? appliedPromoCode : null;
+                int daysToRedeem = appliedPromoDays;
+                if (codeToRedeem == null && promoCtrl.text.isNotEmpty) {
+                  final raw = promoCtrl.text;
+                  final days = resolveProviderPromoDurationDays(raw);
+                  if (days == null) {
+                    setDialogState(() {
+                      promoError = promoValidationErrorMessage(raw);
+                    });
+                    return;
+                  }
+                  codeToRedeem = raw;
+                  daysToRedeem = days;
+                }
                 Navigator.pop(dialogCtx);
-                if (isPromoApplied && appliedPromoCode != null) {
-                  final code = appliedPromoCode!;
-                  final days = appliedPromoDays > 0
-                      ? appliedPromoDays
+                if (codeToRedeem != null) {
+                  final code = codeToRedeem;
+                  final days = daysToRedeem > 0
+                      ? daysToRedeem
                       : kProviderSubscriptionDurationDays;
                   final now = DateTime.now();
                   final expiry = now.add(Duration(days: days));
@@ -450,6 +485,7 @@ class _IndividualQueueManagementScreenState
       if (uid == null) return;
       final prov = await ProviderRepository().getByProfileId(uid);
       _providerId = prov?['id'] as String?;
+      _isQueueOpen = isProviderMembershipActive && (prov?['is_open'] == true);
     } catch (_) {}
   }
 
@@ -457,6 +493,10 @@ class _IndividualQueueManagementScreenState
     if (_providerId == null) return;
     try {
       final data = await _repo.getProviderQueue(_providerId!);
+      if (!isProviderMembershipActive && _isQueueOpen) {
+        _isQueueOpen = false;
+        ProviderRepository().setOpenStatus(_providerId!, false);
+      }
       if (mounted) {
         setState(() {
           _queue = data;
@@ -485,6 +525,7 @@ class _IndividualQueueManagementScreenState
   }
 
   Future<void> _callNext() async {
+    if (!_ensureCanOperateQueue()) return;
     if (_providerId == null || _isActing) return;
     setState(() => _isActing = true);
     try {
@@ -504,6 +545,7 @@ class _IndividualQueueManagementScreenState
   }
 
   Future<void> _holdCurrent() async {
+    if (!_ensureCanOperateQueue()) return;
     if (_providerId == null || _isActing || _servingToken == null) return;
     setState(() => _isActing = true);
     try {
@@ -523,6 +565,7 @@ class _IndividualQueueManagementScreenState
   }
 
   Future<void> _skipNext() async {
+    if (!_ensureCanOperateQueue()) return;
     if (_providerId == null || _isActing || _waiting.isEmpty) return;
     setState(() => _isActing = true);
     try {
@@ -542,6 +585,7 @@ class _IndividualQueueManagementScreenState
   }
 
   Future<void> _completeToken(String bookingId) async {
+    if (!_ensureCanOperateQueue()) return;
     if (_isActing) return;
     
     // Find booking details
@@ -949,7 +993,9 @@ class _IndividualQueueManagementScreenState
                       onTap: _isActing
                           ? null
                           : () => _completeToken(token['id'] as String),
-                      child: Container(
+                      child: Opacity(
+                        opacity: _canOperateQueue ? 1.0 : 0.45,
+                        child: Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 14, vertical: 8),
                         decoration: BoxDecoration(
@@ -975,6 +1021,7 @@ class _IndividualQueueManagementScreenState
                           ],
                         ),
                       ),
+                    ),
                     ),
                   ],
                 ),
@@ -1038,11 +1085,17 @@ class _IndividualQueueManagementScreenState
       runSpacing: 8,
       children: [
         _buildActionButton('Call Next', Icons.skip_next,
-            const Color(0xFF0052CC), _callNext),
-        _buildActionButton('Hold', Icons.pause_outlined,
-            const Color(0xFFD97706), _servingToken != null ? _holdCurrent : null),
-        _buildActionButton('Skip Next', Icons.double_arrow,
-            const Color(0xFF7C3AED), _waiting.isNotEmpty ? _skipNext : null),
+            const Color(0xFF0052CC), _canOperateQueue ? _callNext : null),
+        _buildActionButton(
+            'Hold',
+            Icons.pause_outlined,
+            const Color(0xFFD97706),
+            _canOperateQueue && _servingToken != null ? _holdCurrent : null),
+        _buildActionButton(
+            'Skip Next',
+            Icons.double_arrow,
+            const Color(0xFF7C3AED),
+            _canOperateQueue && _waiting.isNotEmpty ? _skipNext : null),
       ],
     );
   }
@@ -1226,12 +1279,14 @@ class _IndividualQueueManagementScreenState
               if (status == 'upcoming') ...[
                 _buildMiniBtn(Icons.pause_outlined,
                     const Color(0xFFD97706), () async {
+                  if (!_ensureCanOperateQueue()) return;
                   await _repo.updateStatus(
                       booking['id'] as String, 'postponed');
                   _fetchQueue();
                 }),
                 const SizedBox(width: 4),
                 _buildMiniBtn(Icons.check, const Color(0xFF0052CC), () async {
+                  if (!_ensureCanOperateQueue()) return;
                   // Mark as in_progress manually
                   await _repo.updateStatus(
                       booking['id'] as String, 'in_progress');
@@ -1251,14 +1306,17 @@ class _IndividualQueueManagementScreenState
   Widget _buildMiniBtn(IconData icon, Color color, VoidCallback onTap) {
     return GestureDetector(
       onTap: onTap,
-      child: Container(
-        width: 32,
-        height: 32,
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(8),
+      child: Opacity(
+        opacity: _canOperateQueue ? 1.0 : 0.45,
+        child: Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, size: 16, color: color),
         ),
-        child: Icon(icon, size: 16, color: color),
       ),
     );
   }

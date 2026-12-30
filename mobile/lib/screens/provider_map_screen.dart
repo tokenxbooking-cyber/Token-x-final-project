@@ -431,7 +431,7 @@ class _ProviderMapScreenState extends State<ProviderMapScreen> {
     try {
       final data = await ProviderRepository().getAll();
       final List<ProviderModel> providers =
-          data.map(ProviderModel.fromJson).toList();
+          data.map(ProviderModel.fromJson).where((p) => p.isActive).toList();
 
       if (!mounted) return;
       // Publish registered providers immediately so markers & search appear without waiting for geocoding

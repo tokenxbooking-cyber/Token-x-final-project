@@ -117,9 +117,9 @@ void main() {
     });
   });
 
-  group('Razorpay-only PaymentScreen verification', () {
+  group('Clean Checkout PaymentScreen verification', () {
     testWidgets(
-        'PaymentScreen renders Razorpay checkout only with zero Flutter UPI intent UI',
+        'PaymentScreen renders clean Checkout UI with no Razorpay label, shield icon, or Flutter UPI intent UI',
         (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
@@ -135,9 +135,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Payment'), findsOneWidget);
-      expect(find.text('Razorpay Checkout · Token-X'), findsOneWidget);
-      expect(find.text('Pay ₹20 via Razorpay (Token-X)'), findsOneWidget);
-      expect(find.text('Secured by Razorpay Checkout · Token-X'), findsOneWidget);
+      expect(find.text('Checkout'), findsOneWidget);
+      expect(find.text('Pay ₹20'), findsOneWidget);
+      expect(find.text('Secured Checkout'), findsOneWidget);
+      expect(find.textContaining('Razorpay'), findsNothing);
+      expect(find.byIcon(Icons.shield_outlined), findsNothing);
       expect(find.text('UPI Payment'), findsNothing);
       expect(find.text('Or Select Installed UPI App to Pay'), findsNothing);
       expect(find.text('No UPI Apps Found'), findsNothing);

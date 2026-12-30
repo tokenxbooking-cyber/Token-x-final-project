@@ -414,7 +414,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
             ),
             const SizedBox(height: 16),
 
-            // Payment Method — Razorpay (Token-X)
+            // Payment Method — Checkout
             Text(
               'Payment Method',
               style: GoogleFonts.poppins(
@@ -440,20 +440,11 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
               ),
               child: Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE3F2FD),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(Icons.shield_outlined, color: Color(0xFF0052CC), size: 28),
-                  ),
-                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Razorpay Checkout · Token-X',
+                        Text('Checkout',
                             style: GoogleFonts.poppins(
                                 fontSize: 15, fontWeight: FontWeight.bold, color: const Color(0xFF1B1C1C))),
                         Text('UPI · GPay · PhonePe · Cards · Netbanking',

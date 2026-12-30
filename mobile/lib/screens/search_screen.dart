@@ -97,12 +97,15 @@ class _SearchScreenState extends State<SearchScreen> {
     try {
       final List<ProviderModel> providers;
       if (widget.providersLoader != null) {
-        providers = await widget.providersLoader!();
+        providers = (await widget.providersLoader!())
+            .where((p) => p.isActive)
+            .toList();
       } else {
         final providersData = await ProviderRepository().getAll();
-        providers = providersData.map((data) {
-          return ProviderModel.fromJson(data);
-        }).toList();
+        providers = providersData
+            .map(ProviderModel.fromJson)
+            .where((p) => p.isActive)
+            .toList();
       }
 
       if (mounted) {
