@@ -54,6 +54,8 @@ class _IndividualQueueManagementScreenState
   void _showMembershipPaywallDialog() {
     final promoCtrl = TextEditingController();
     bool isPromoApplied = false;
+    String? appliedPromoCode;
+    int appliedPromoDays = 0;
     String? promoError;
 
     showDialog(
@@ -83,7 +85,9 @@ class _IndividualQueueManagementScreenState
                     Text('Activate Store & Queue',
                         style: GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 16)),
                     Text(
-                      isPromoApplied ? 'Promo FIRST20: 1 Month Free' : 'TokenX Membership (₹99/yr)',
+                      isPromoApplied
+                          ? 'Promo $appliedPromoCode: ${promoDurationLabel(appliedPromoDays)}'
+                          : 'TokenX Membership (₹99/yr)',
                       style: GoogleFonts.poppins(
                         fontSize: 11,
                         color: isPromoApplied ? const Color(0xFF059669) : const Color(0xFF737685),
@@ -137,13 +141,15 @@ class _IndividualQueueManagementScreenState
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              'FIRST20 applied! 1 Month Free.',
+                              '$appliedPromoCode applied! ${promoDurationLabel(appliedPromoDays)}.',
                               style: GoogleFonts.poppins(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF065F46)),
                             ),
                           ),
                           GestureDetector(
                             onTap: () => setDialogState(() {
                               isPromoApplied = false;
+                              appliedPromoCode = null;
+                              appliedPromoDays = 0;
                               promoCtrl.clear();
                               promoError = null;
                             }),
@@ -159,11 +165,13 @@ class _IndividualQueueManagementScreenState
                               height: 36,
                               child: TextField(
                                 controller: promoCtrl,
+                                autocorrect: false,
+                                enableSuggestions: false,
                                 textCapitalization: TextCapitalization.characters,
                                 style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.bold),
                                 decoration: InputDecoration(
-                                  hintText: 'Enter promo code',
-                                  hintStyle: GoogleFonts.poppins(fontSize: 11, color: Colors.grey),
+                                  hintText: 'Promo code (CAPS, no spaces)',
+                                  hintStyle: GoogleFonts.poppins(fontSize: 10.5, color: Colors.grey),
                                   contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
                                 ),
@@ -175,14 +183,18 @@ class _IndividualQueueManagementScreenState
                             height: 36,
                             child: ElevatedButton(
                               onPressed: () {
-                                if (promoCtrl.text.trim().toUpperCase() == 'FIRST20') {
+                                final raw = promoCtrl.text;
+                                final days = resolveProviderPromoDurationDays(raw);
+                                if (days != null) {
                                   setDialogState(() {
                                     isPromoApplied = true;
+                                    appliedPromoCode = raw;
+                                    appliedPromoDays = days;
                                     promoError = null;
                                   });
                                 } else {
                                   setDialogState(() {
-                                    promoError = 'Invalid promo code';
+                                    promoError = promoValidationErrorMessage(raw);
                                   });
                                 }
                               },
@@ -226,9 +238,13 @@ class _IndividualQueueManagementScreenState
             ElevatedButton.icon(
               onPressed: () async {
                 Navigator.pop(dialogCtx);
-                if (isPromoApplied) {
+                if (isPromoApplied && appliedPromoCode != null) {
+                  final code = appliedPromoCode!;
+                  final days = appliedPromoDays > 0
+                      ? appliedPromoDays
+                      : kProviderSubscriptionDurationDays;
                   final now = DateTime.now();
-                  final expiry = now.add(const Duration(days: 30));
+                  final expiry = now.add(Duration(days: days));
                   isProviderMembershipPaid = true;
                   providerMembershipExpiryDate = expiry;
                   providerMembershipPurchasedDate = now;
@@ -236,7 +252,7 @@ class _IndividualQueueManagementScreenState
                   await LocalStorageHelper.setString('provider_membership_paid', 'true');
                   await LocalStorageHelper.setString('provider_membership_expiry', expiry.toIso8601String());
                   await LocalStorageHelper.setString('provider_membership_purchased', now.toIso8601String());
-                  await LocalStorageHelper.setString('provider_membership_promo', 'FIRST20');
+                  await LocalStorageHelper.setString('provider_membership_promo', code);
                   final hist = [
                     {
                       'id': 'MEM-${now.millisecondsSinceEpoch}',
@@ -246,9 +262,9 @@ class _IndividualQueueManagementScreenState
                       'valid_from': now.toIso8601String(),
                       'valid_until': expiry.toIso8601String(),
                       'status': 'ACTIVE',
-                      'payment_method': 'Promo Code (FIRST20)',
-                      'transaction_ref': 'PROMO-${now.millisecondsSinceEpoch}',
-                      'promo_code': 'FIRST20',
+                      'payment_method': 'Promo Code ($code)',
+                      'transaction_ref': 'PROMO-$code-${now.millisecondsSinceEpoch}',
+                      'promo_code': code,
                     }
                   ];
                   providerMembershipHistory = hist;
@@ -264,13 +280,16 @@ class _IndividualQueueManagementScreenState
                       );
                     } catch (_) {}
                   }
-                  _snack('🎉 Promo FIRST20 Activated! Store & Queue are now OPEN for 1 Month.');
+                  _snack('🎉 Promo $code Activated! Store & Queue are now OPEN (${promoDurationLabel(days)}).');
                 } else {
                   await _payProviderSubscription();
                 }
               },
               icon: Icon(isPromoApplied ? Icons.card_giftcard : Icons.payment, size: 16, color: Colors.white),
-              label: Text(isPromoApplied ? 'Claim 1 Month Free' : 'Pay ₹99/yr via Razorpay',
+              label: Text(
+                isPromoApplied
+                    ? 'Claim ${promoDurationLabel(appliedPromoDays)}'
+                    : 'Pay ₹99/yr via Razorpay',
                   style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: isPromoApplied ? const Color(0xFF059669) : const Color(0xFF001F5C),

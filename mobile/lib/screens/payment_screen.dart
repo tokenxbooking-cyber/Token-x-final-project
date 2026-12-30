@@ -41,13 +41,65 @@ class PaymentScreen extends StatefulWidget {
 }
 
 class _PaymentScreenState extends State<PaymentScreen> {
+  final TextEditingController _promoCtrl = TextEditingController();
+  bool _isPromoApplied = false;
+  String? _promoError;
   bool _isProcessing = false;
   String? _statusMessage;
   bool _isError = false;
 
+  @override
+  void dispose() {
+    _promoCtrl.dispose();
+    super.dispose();
+  }
+
+  double get _effectivePayableAmount =>
+      _isPromoApplied ? 0.0 : widget.payableAmount;
+
   bool get _hasRazorpayEnabled =>
       RazorpayPaymentService.isConfigured ||
       EnvConfig.razorpayFunctionsBaseUrl.trim().isNotEmpty;
+
+  void _applyPromoCode() {
+    final raw = _promoCtrl.text;
+    if (isValidBookingFreePromoCode(raw)) {
+      setState(() {
+        _isPromoApplied = true;
+        _promoError = null;
+        _statusMessage = null;
+        _isError = false;
+      });
+    } else {
+      setState(() {
+        _isPromoApplied = false;
+        _promoError = promoValidationErrorMessage(raw);
+      });
+    }
+  }
+
+  void _removePromoCode() {
+    setState(() {
+      _isPromoApplied = false;
+      _promoCtrl.clear();
+      _promoError = null;
+    });
+  }
+
+  Future<void> _confirmFreeBookingWithPromo() async {
+    if (_isProcessing) return;
+    setState(() {
+      _isProcessing = true;
+      _statusMessage = 'Promo $kFreePromoCode applied! Generating your free token...';
+      _isError = false;
+    });
+    final promoRef = 'PROMO-$kFreePromoCode-${DateTime.now().millisecondsSinceEpoch}';
+    await _completeBookingAfterVerifiedPayment(
+      paymentReference: promoRef,
+      amountOverride: 0.0,
+      isPromo: true,
+    );
+  }
 
   Future<void> _payWithRazorpay() async {
     if (_isProcessing) return;
@@ -90,6 +142,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
   Future<void> _completeBookingAfterVerifiedPayment({
     String? paymentReference,
+    double? amountOverride,
+    bool isPromo = false,
   }) async {
     try {
       final repo = BookingRepository();
@@ -98,8 +152,10 @@ class _PaymentScreenState extends State<PaymentScreen> {
           : (AuthService.currentUser?.id ?? kDevCustomerId);
 
       final txnIdNote = (paymentReference != null && paymentReference.isNotEmpty)
-          ? ' | Razorpay Txn: $paymentReference'
-          : '';
+          ? (isPromo
+              ? ' | Promo Code: $kFreePromoCode | Txn: $paymentReference'
+              : ' | Razorpay Txn: $paymentReference')
+          : (isPromo ? ' | Promo Code: $kFreePromoCode' : '');
       final slotNote =
           (widget.bookingTime != null && widget.bookingTime!.trim().isNotEmpty)
               ? ' | Slot: ${widget.bookingTime!.trim()}'
@@ -111,7 +167,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
             widget.providerId.isNotEmpty ? widget.providerId : kDevProviderId,
         customerId: customerId,
         service: widget.serviceName,
-        amountPaid: widget.payableAmount,
+        amountPaid: amountOverride ?? widget.payableAmount,
         queueDate: widget.queueDate,
         bookingAddress: (widget.bookingAddress != null &&
                 widget.bookingAddress!.trim().isNotEmpty)
@@ -144,12 +200,17 @@ class _PaymentScreenState extends State<PaymentScreen> {
         ),
       );
     } catch (e, st) {
-      CrashShieldService.instance.recordError('booking_after_payment', e, st);
+      CrashShieldService.instance.recordError(
+        isPromo ? 'booking_after_promo' : 'booking_after_payment',
+        e,
+        st,
+      );
       if (!mounted) return;
       setState(() {
         _isProcessing = false;
-        _statusMessage =
-            'Payment received, but your token could not be confirmed right now. Please check Bookings or contact support.';
+        _statusMessage = isPromo
+            ? 'Could not confirm your free token right now. Please try again.'
+            : 'Payment received, but your token could not be confirmed right now. Please check Bookings or contact support.';
         _isError = true;
       });
     }
@@ -202,22 +263,55 @@ class _PaymentScreenState extends State<PaymentScreen> {
                         fontSize: 13, color: Colors.white70),
                   ),
                   const SizedBox(height: 6),
-                  Text(
-                    '₹${widget.payableAmount.toStringAsFixed(2)}',
-                    style: GoogleFonts.poppins(
-                      fontSize: 36,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
+                  if (_isPromoApplied) ...[
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Text(
+                          '₹${widget.payableAmount.toStringAsFixed(2)}',
+                          style: GoogleFonts.poppins(
+                            fontSize: 20,
+                            color: Colors.white60,
+                            decoration: TextDecoration.lineThrough,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          '₹0.00 (FREE)',
+                          style: GoogleFonts.poppins(
+                            fontSize: 30,
+                            fontWeight: FontWeight.bold,
+                            color: const Color(0xFF6EE7B7),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
+                  ] else
+                    Text(
+                      '₹${widget.payableAmount.toStringAsFixed(2)}',
+                      style: GoogleFonts.poppins(
+                        fontSize: 36,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
                   const SizedBox(height: 14),
                   const Divider(color: Colors.white24),
                   const SizedBox(height: 10),
                   _splitRow(
-                    '₹${widget.payableAmount.toStringAsFixed(2)} → Token-X',
-                    'Pay online via Razorpay (UPI, Cards, Netbanking) to reserve your token',
-                    Icons.confirmation_number_outlined,
-                    const Color(0xFFFFC107),
+                    _isPromoApplied
+                        ? '₹0.00 → Promo $kFreePromoCode applied'
+                        : '₹${_effectivePayableAmount.toStringAsFixed(2)} → Token-X',
+                    _isPromoApplied
+                        ? 'Token booking fee waived — no payment required'
+                        : 'Pay online via Razorpay (UPI, Cards, Netbanking) to reserve your token',
+                    _isPromoApplied
+                        ? Icons.card_giftcard
+                        : Icons.confirmation_number_outlined,
+                    _isPromoApplied
+                        ? const Color(0xFF6EE7B7)
+                        : const Color(0xFFFFC107),
                   ),
                   const SizedBox(height: 8),
                   _splitRow(
@@ -231,9 +325,176 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 18),
 
-            // ── Razorpay Gateway Checkout Card (Token-X) ─────────────────
+            // ── Promo Code card ───────────────────────────────────────────
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: _isPromoApplied
+                      ? const Color(0xFF10B981)
+                      : const Color(0xFFE5E7EB),
+                  width: _isPromoApplied ? 1.5 : 1,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.discount_outlined,
+                        size: 17,
+                        color: Color(0xFF001F5C),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Have a Promo Code?',
+                        style: GoogleFonts.poppins(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF1F2937),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (_isPromoApplied)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFECFDF5),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFF6EE7B7)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.check_circle,
+                            color: Color(0xFF059669),
+                            size: 18,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Promo $kFreePromoCode applied! Token fee waived (₹0.00).',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF065F46),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Remove promo code',
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            onPressed: _isProcessing ? null : _removePromoCode,
+                            icon: const Icon(
+                              Icons.close,
+                              size: 18,
+                              color: Color(0xFF065F46),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 42,
+                            child: TextField(
+                              controller: _promoCtrl,
+                              enabled: !_isProcessing,
+                              autocorrect: false,
+                              enableSuggestions: false,
+                              textCapitalization: TextCapitalization.characters,
+                              style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.8,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: 'Enter promo code (CAPS, no spaces)',
+                                hintStyle: GoogleFonts.poppins(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.normal,
+                                  color: Colors.grey[500],
+                                  letterSpacing: 0,
+                                ),
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                  borderSide: const BorderSide(
+                                    color: Color(0xFFD1D5DB),
+                                  ),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                  borderSide: const BorderSide(
+                                    color: Color(0xFF001F5C),
+                                    width: 1.5,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          height: 42,
+                          child: ElevatedButton(
+                            onPressed: _isProcessing ? null : _applyPromoCode,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF001F5C),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 16),
+                              elevation: 0,
+                            ),
+                            child: Text(
+                              'Apply',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_promoError != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        _promoError!,
+                        style: GoogleFonts.poppins(
+                          fontSize: 11.5,
+                          color: const Color(0xFFDC2626),
+                        ),
+                      ),
+                    ],
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+
+            // ── Checkout Card (Razorpay or Free Promo) ────────────────────
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(18),
@@ -241,10 +502,12 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                  color: _hasRazorpayEnabled
-                      ? const Color(0xFF0052CC)
-                      : const Color(0xFFE4E2E1),
-                  width: _hasRazorpayEnabled ? 1.5 : 1,
+                  color: _isPromoApplied
+                      ? const Color(0xFF059669)
+                      : (_hasRazorpayEnabled
+                          ? const Color(0xFF0052CC)
+                          : const Color(0xFFE4E2E1)),
+                  width: (_isPromoApplied || _hasRazorpayEnabled) ? 1.5 : 1,
                 ),
                 boxShadow: [
                   BoxShadow(
@@ -262,12 +525,18 @@ class _PaymentScreenState extends State<PaymentScreen> {
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFEFF6FF),
+                          color: _isPromoApplied
+                              ? const Color(0xFFECFDF5)
+                              : const Color(0xFFEFF6FF),
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: const Icon(
-                          Icons.shield_outlined,
-                          color: Color(0xFF0052CC),
+                        child: Icon(
+                          _isPromoApplied
+                              ? Icons.card_giftcard
+                              : Icons.shield_outlined,
+                          color: _isPromoApplied
+                              ? const Color(0xFF059669)
+                              : const Color(0xFF0052CC),
                           size: 24,
                         ),
                       ),
@@ -277,7 +546,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Razorpay Checkout · Token-X',
+                              _isPromoApplied
+                                  ? 'Free Token Checkout'
+                                  : 'Razorpay Checkout · Token-X',
                               style: GoogleFonts.poppins(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,
@@ -285,7 +556,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
                               ),
                             ),
                             Text(
-                              'UPI, GPay, PhonePe, Cards, Wallets & Netbanking',
+                              _isPromoApplied
+                                  ? 'No online payment required with promo $kFreePromoCode'
+                                  : 'UPI, GPay, PhonePe, Cards, Wallets & Netbanking',
                               style: GoogleFonts.poppins(
                                 fontSize: 11.5,
                                 color: const Color(0xFF737685),
@@ -301,7 +574,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
                     width: double.infinity,
                     height: 48,
                     child: ElevatedButton.icon(
-                      onPressed: _isProcessing ? null : _payWithRazorpay,
+                      onPressed: _isProcessing
+                          ? null
+                          : (_isPromoApplied
+                              ? _confirmFreeBookingWithPromo
+                              : _payWithRazorpay),
                       icon: _isProcessing
                           ? const SizedBox(
                               width: 18,
@@ -311,13 +588,17 @@ class _PaymentScreenState extends State<PaymentScreen> {
                                 color: Colors.white,
                               ),
                             )
-                          : const Icon(
-                              Icons.lock_outline,
+                          : Icon(
+                              _isPromoApplied
+                                  ? Icons.check_circle_outline
+                                  : Icons.lock_outline,
                               size: 18,
                               color: Colors.white,
                             ),
                       label: Text(
-                        'Pay ₹${widget.payableAmount.toStringAsFixed(0)} via Razorpay (Token-X)',
+                        _isPromoApplied
+                            ? 'Confirm Free Token (₹0)'
+                            : 'Pay ₹${widget.payableAmount.toStringAsFixed(0)} via Razorpay (Token-X)',
                         style: GoogleFonts.poppins(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
@@ -325,9 +606,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
                         ),
                       ),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: _hasRazorpayEnabled
-                            ? const Color(0xFF0052CC)
-                            : const Color(0xFF475569),
+                        backgroundColor: _isPromoApplied
+                            ? const Color(0xFF059669)
+                            : (_hasRazorpayEnabled
+                                ? const Color(0xFF0052CC)
+                                : const Color(0xFF475569)),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),

@@ -198,11 +198,14 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(home: NotificationsScreen()),
       );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 80)),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+      for (var i = 0;
+          i < 20 && find.text('Booking Confirmed').evaluate().isEmpty;
+          i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 40)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
 
       expect(find.text('Booking Confirmed'), findsOneWidget);
       expect(find.text('Funny Secret Joke'), findsNothing);

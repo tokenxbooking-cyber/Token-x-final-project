@@ -4280,6 +4280,8 @@ class _ProviderDashboardScreenState
       builder: (ctx) {
         final promoCtrl = TextEditingController();
         bool isPromoApplied = false;
+        String? appliedPromoCode;
+        int appliedPromoDays = 0;
         String? promoError;
 
         return StatefulBuilder(
@@ -4459,7 +4461,7 @@ class _ProviderDashboardScreenState
                                     const SizedBox(width: 6),
                                     Expanded(
                                       child: Text(
-                                        'Promo FIRST20 applied! 1 Month Free.',
+                                        'Promo $appliedPromoCode applied! ${promoDurationLabel(appliedPromoDays)}.',
                                         style: GoogleFonts.poppins(
                                           fontSize: 12,
                                           fontWeight: FontWeight.bold,
@@ -4471,6 +4473,8 @@ class _ProviderDashboardScreenState
                                       onTap: () {
                                         setSheetState(() {
                                           isPromoApplied = false;
+                                          appliedPromoCode = null;
+                                          appliedPromoDays = 0;
                                           promoCtrl.clear();
                                           promoError = null;
                                         });
@@ -4489,6 +4493,8 @@ class _ProviderDashboardScreenState
                                       height: 40,
                                       child: TextField(
                                         controller: promoCtrl,
+                                        autocorrect: false,
+                                        enableSuggestions: false,
                                         textCapitalization: TextCapitalization.characters,
                                         style: GoogleFonts.poppins(
                                           fontSize: 13,
@@ -4496,9 +4502,9 @@ class _ProviderDashboardScreenState
                                           letterSpacing: 1.0,
                                         ),
                                         decoration: InputDecoration(
-                                          hintText: 'Enter promo code',
+                                          hintText: 'Enter promo code (CAPS, no spaces)',
                                           hintStyle: GoogleFonts.poppins(
-                                            fontSize: 12,
+                                            fontSize: 10.5,
                                             fontWeight: FontWeight.normal,
                                             color: Colors.grey[400],
                                             letterSpacing: 0,
@@ -4523,15 +4529,18 @@ class _ProviderDashboardScreenState
                                     height: 40,
                                     child: ElevatedButton(
                                       onPressed: () {
-                                        final code = promoCtrl.text.trim().toUpperCase();
-                                        if (code == 'FIRST20') {
+                                        final raw = promoCtrl.text;
+                                        final days = resolveProviderPromoDurationDays(raw);
+                                        if (days != null) {
                                           setSheetState(() {
                                             isPromoApplied = true;
+                                            appliedPromoCode = raw;
+                                            appliedPromoDays = days;
                                             promoError = null;
                                           });
                                         } else {
                                           setSheetState(() {
-                                            promoError = 'Invalid promo code';
+                                            promoError = promoValidationErrorMessage(raw);
                                           });
                                         }
                                       },
@@ -4621,8 +4630,11 @@ class _ProviderDashboardScreenState
                         child: ElevatedButton.icon(
                           onPressed: () {
                             Navigator.pop(ctx);
-                            if (isPromoApplied) {
-                              _activateFreeMembershipWithPromo('FIRST20');
+                            if (isPromoApplied && appliedPromoCode != null) {
+                              _activateFreeMembershipWithPromo(
+                                appliedPromoCode!,
+                                durationDays: appliedPromoDays,
+                              );
                             } else {
                               _payProviderSubscription();
                             }
@@ -4633,7 +4645,7 @@ class _ProviderDashboardScreenState
                           ),
                           label: Text(
                             isPromoApplied
-                                ? 'Claim 1 Month Free Membership'
+                                ? 'Claim ${promoDurationLabel(appliedPromoDays)} Membership'
                                 : (_isMembershipActive
                                     ? 'Renew / Extend Membership (₹99/yr)'
                                     : 'Pay ₹99/yr via Razorpay'),
@@ -4671,6 +4683,8 @@ class _ProviderDashboardScreenState
       builder: (ctx) {
         final promoCtrl = TextEditingController();
         bool isPromoApplied = false;
+        String? appliedPromoCode;
+        int appliedPromoDays = 0;
         String? promoError;
 
         return StatefulBuilder(
@@ -4822,7 +4836,7 @@ class _ProviderDashboardScreenState
                                     const SizedBox(width: 6),
                                     Expanded(
                                       child: Text(
-                                        'Promo FIRST20 applied! 1 Month Free.',
+                                        'Promo $appliedPromoCode applied! ${promoDurationLabel(appliedPromoDays)}.',
                                         style: GoogleFonts.poppins(
                                           fontSize: 12,
                                           fontWeight: FontWeight.bold,
@@ -4834,6 +4848,8 @@ class _ProviderDashboardScreenState
                                       onTap: () {
                                         setSheetState(() {
                                           isPromoApplied = false;
+                                          appliedPromoCode = null;
+                                          appliedPromoDays = 0;
                                           promoCtrl.clear();
                                           promoError = null;
                                         });
@@ -4852,6 +4868,8 @@ class _ProviderDashboardScreenState
                                       height: 40,
                                       child: TextField(
                                         controller: promoCtrl,
+                                        autocorrect: false,
+                                        enableSuggestions: false,
                                         textCapitalization: TextCapitalization.characters,
                                         style: GoogleFonts.poppins(
                                           fontSize: 13,
@@ -4859,9 +4877,9 @@ class _ProviderDashboardScreenState
                                           letterSpacing: 1.0,
                                         ),
                                         decoration: InputDecoration(
-                                          hintText: 'Enter promo code',
+                                          hintText: 'Enter promo code (CAPS, no spaces)',
                                           hintStyle: GoogleFonts.poppins(
-                                            fontSize: 12,
+                                            fontSize: 10.5,
                                             fontWeight: FontWeight.normal,
                                             color: Colors.grey[400],
                                             letterSpacing: 0,
@@ -4886,15 +4904,18 @@ class _ProviderDashboardScreenState
                                     height: 40,
                                     child: ElevatedButton(
                                       onPressed: () {
-                                        final code = promoCtrl.text.trim().toUpperCase();
-                                        if (code == 'FIRST20') {
+                                        final raw = promoCtrl.text;
+                                        final days = resolveProviderPromoDurationDays(raw);
+                                        if (days != null) {
                                           setSheetState(() {
                                             isPromoApplied = true;
+                                            appliedPromoCode = raw;
+                                            appliedPromoDays = days;
                                             promoError = null;
                                           });
                                         } else {
                                           setSheetState(() {
-                                            promoError = 'Invalid promo code';
+                                            promoError = promoValidationErrorMessage(raw);
                                           });
                                         }
                                       },
@@ -4979,8 +5000,11 @@ class _ProviderDashboardScreenState
                         child: ElevatedButton.icon(
                           onPressed: () {
                             Navigator.pop(ctx);
-                            if (isPromoApplied) {
-                              _activateFreeMembershipWithPromo('FIRST20');
+                            if (isPromoApplied && appliedPromoCode != null) {
+                              _activateFreeMembershipWithPromo(
+                                appliedPromoCode!,
+                                durationDays: appliedPromoDays,
+                              );
                             } else {
                               _payProviderSubscription();
                             }
@@ -4991,7 +5015,7 @@ class _ProviderDashboardScreenState
                           ),
                           label: Text(
                             isPromoApplied
-                                ? 'Claim 1 Month Free & Open Store'
+                                ? 'Claim ${promoDurationLabel(appliedPromoDays)} & Open Store'
                                 : 'Pay ₹99/yr & Open Store',
                             style: GoogleFonts.poppins(
                                 fontSize: 14,
@@ -5105,17 +5129,25 @@ class _ProviderDashboardScreenState
     );
   }
 
-  Future<void> _activateFreeMembershipWithPromo(String code) async {
+  Future<void> _activateFreeMembershipWithPromo(
+    String code, {
+    int durationDays = kProviderSubscriptionDurationDays,
+  }) async {
     try {
       await _recordMembershipActivation(
         amount: 0.0,
-        durationDays: 30,
+        durationDays: durationDays,
         promoCode: code,
         paymentMethod: 'Promo Code ($code)',
-        transactionRef: 'PROMO-${DateTime.now().millisecondsSinceEpoch}',
+        transactionRef: 'PROMO-$code-${DateTime.now().millisecondsSinceEpoch}',
       );
       if (mounted) {
-        _showSubscriptionSuccessDialog(providerMembershipExpiryDate!, isPromo: true, promoCode: code);
+        _showSubscriptionSuccessDialog(
+          providerMembershipExpiryDate!,
+          isPromo: true,
+          promoCode: code,
+          durationDays: durationDays,
+        );
       }
     } catch (e, st) {
       if (mounted) {
@@ -5131,9 +5163,14 @@ class _ProviderDashboardScreenState
     }
   }
 
-  void _showSubscriptionSuccessDialog(DateTime expiryDate,
-      {bool isPromo = false, String? promoCode}) {
+  void _showSubscriptionSuccessDialog(
+    DateTime expiryDate, {
+    bool isPromo = false,
+    String? promoCode,
+    int durationDays = kProviderSubscriptionDurationDays,
+  }) {
     final dateStr = '${expiryDate.day} ${_monthName(expiryDate.month)} ${expiryDate.year}';
+    final promoLabel = promoDurationLabel(durationDays);
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -5176,7 +5213,7 @@ class _ProviderDashboardScreenState
             const SizedBox(height: 6),
             Text(
               isPromo
-                  ? 'Promo "${promoCode ?? 'FIRST20'}" applied · 1 Month Free Membership'
+                  ? 'Promo "${promoCode ?? kFreePromoCode}" applied · $promoLabel Membership'
                   : 'You are now an Official TokenX Pro Partner',
               textAlign: TextAlign.center,
               style: GoogleFonts.poppins(
@@ -5201,7 +5238,7 @@ class _ProviderDashboardScreenState
                       const SizedBox(width: 8),
                       Flexible(
                         child: Text(
-                          isPromo ? 'TokenX Pro (1 Month Promo)' : 'TokenX Pro Partner',
+                          isPromo ? 'TokenX Pro ($promoLabel)' : 'TokenX Pro Partner',
                           textAlign: TextAlign.end,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.bold, color: const Color(0xFF065F46)),

@@ -285,12 +285,55 @@ class AuthService {
       if (code == 'operation-not-allowed') {
         return 'Google Sign-In is not enabled yet. Please sign in using WhatsApp or Email.';
       }
+      if (code == 'invalid-app-credential' ||
+          code == 'unauthorized-domain' ||
+          code == 'internal-error') {
+        return 'Google Sign-In is temporarily unavailable. Please try WhatsApp or Email.';
+      }
       return friendlyAuthError(error);
     }
     return CrashShieldService.friendlyUserMessage(
       error,
       fallback: 'Google Sign-In failed. Please try again.',
     );
+  }
+
+  /// Determines whether a native Android Credential Manager failure should
+  /// seamlessly fall back to Firebase browser OAuth (`signInWithProvider`).
+  ///
+  /// Genuine user cancellations (back press / tap outside) return `false` so
+  /// we do not unexpectedly pop open a browser window; silent Play App Signing
+  /// SHA-1 / reauth / configuration errors return `true`.
+  @visibleForTesting
+  static bool shouldFallbackToFirebaseOAuth(GoogleSignInException error) {
+    if (error.code != GoogleSignInExceptionCode.canceled) {
+      return true;
+    }
+    final desc = (error.description ?? '').trim().toLowerCase();
+    if (desc.isEmpty) return true;
+    const configFailureHints = [
+      'reauth',
+      '[16]',
+      '28444',
+      'developer',
+      'configuration',
+      'no credential',
+      'cannot find a matching credential',
+      'sha',
+    ];
+    for (final hint in configFailureHints) {
+      if (desc.contains(hint)) return true;
+    }
+    const explicitUserCancelHints = [
+      'user cancel',
+      'canceled by user',
+      'cancelled by user',
+      'dismissed',
+    ];
+    for (final hint in explicitUserCancelHints) {
+      if (desc.contains(hint)) return false;
+    }
+    return true;
   }
 
   static Future<InsForgeSession> _finalizeGoogleFirebaseSignIn(
@@ -373,8 +416,14 @@ class AuthService {
           if (idToken != null && idToken.trim().isNotEmpty) {
             final credential = GoogleAuthProvider.credential(idToken: idToken);
             final cred = await _auth.signInWithCredential(credential);
+            final fbUser = cred.user;
+            if (fbUser == null) {
+              throw Exception(
+                'Google did not return a user session. Please try again.',
+              );
+            }
             return _finalizeGoogleFirebaseSignIn(
-              cred.user!,
+              fbUser,
               fallbackEmail: googleUser.email,
               fallbackName: googleUser.displayName,
             );
@@ -382,14 +431,14 @@ class AuthService {
         }
       }
     } on GoogleSignInException catch (e, st) {
-      // Android Credential Manager can throw CANCELED/UNKNOWN when Play App
-      // Signing SHA-1 or OEM Credential Manager rejects the native request.
-      // Record the diagnostic and seamlessly fall back to Firebase OAuth.
       CrashShieldService.instance.recordError(
         'google_signin:${e.code.name}',
         '${e.code.name}: ${e.description ?? e.toString()}',
         st,
       );
+      if (!shouldFallbackToFirebaseOAuth(e)) {
+        throw Exception(friendlyGoogleSignInError(e));
+      }
     } on FirebaseAuthException catch (e, st) {
       CrashShieldService.instance.recordError(
         'google_signin_firebase:${e.code}',

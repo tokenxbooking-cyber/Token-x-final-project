@@ -91,6 +91,7 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
 
   String get _paymentMethodLabel {
     final notes = (_bookingData['notes']?.toString() ?? '').toLowerCase();
+    if (notes.contains('promo')) return 'Free via Promo Code';
     if (notes.contains('razorpay')) return 'Paid via Razorpay';
     if (notes.contains('upi')) return 'Paid via UPI';
     return 'Paid';

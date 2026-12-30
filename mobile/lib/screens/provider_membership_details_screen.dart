@@ -36,7 +36,143 @@ class ProviderMembershipDetailsScreen extends StatefulWidget {
 
 class _ProviderMembershipDetailsScreenState
     extends State<ProviderMembershipDetailsScreen> {
+  final TextEditingController _promoCtrl = TextEditingController();
+  bool _isPromoApplied = false;
+  String? _appliedPromoCode;
+  int _appliedPromoDays = 0;
+  String? _promoError;
   bool _isProcessing = false;
+
+  @override
+  void dispose() {
+    _promoCtrl.dispose();
+    super.dispose();
+  }
+
+  void _applyPromoCode() {
+    final raw = _promoCtrl.text;
+    final days = resolveProviderPromoDurationDays(raw);
+    if (days != null) {
+      setState(() {
+        _isPromoApplied = true;
+        _appliedPromoCode = raw;
+        _appliedPromoDays = days;
+        _promoError = null;
+      });
+    } else {
+      setState(() {
+        _isPromoApplied = false;
+        _appliedPromoCode = null;
+        _appliedPromoDays = 0;
+        _promoError = promoValidationErrorMessage(raw);
+      });
+    }
+  }
+
+  void _removePromoCode() {
+    setState(() {
+      _isPromoApplied = false;
+      _appliedPromoCode = null;
+      _appliedPromoDays = 0;
+      _promoCtrl.clear();
+      _promoError = null;
+    });
+  }
+
+  Future<void> _activateMembership({
+    required double amount,
+    required int durationDays,
+    required String paymentMethod,
+    required String transactionRef,
+    String? promoCode,
+  }) async {
+    final now = DateTime.now();
+    final expiry = now.add(Duration(days: durationDays));
+
+    isProviderMembershipPaid = true;
+    providerMembershipPurchasedDate = now;
+    providerMembershipExpiryDate = expiry;
+
+    for (final item in providerMembershipHistory) {
+      if (item['status'] == 'ACTIVE') {
+        item['status'] = 'RENEWED';
+      }
+    }
+    providerMembershipHistory.insert(0, <String, dynamic>{
+      'id': 'MEM-${now.millisecondsSinceEpoch}',
+      'plan': providerMembershipPlanName,
+      'amount': amount,
+      'purchased_at': now.toIso8601String(),
+      'valid_from': now.toIso8601String(),
+      'valid_until': expiry.toIso8601String(),
+      'status': 'ACTIVE',
+      'payment_method': paymentMethod,
+      'transaction_ref': transactionRef,
+      if (promoCode != null) 'promo_code': promoCode,
+    });
+
+    await LocalStorageHelper.setString('provider_membership_paid', 'true');
+    await LocalStorageHelper.setString(
+      'provider_membership_expiry',
+      expiry.toIso8601String(),
+    );
+    await LocalStorageHelper.setString(
+      'provider_membership_purchased',
+      now.toIso8601String(),
+    );
+    await LocalStorageHelper.setString(
+      'provider_membership_history',
+      jsonEncode(providerMembershipHistory),
+    );
+    if (promoCode != null) {
+      await LocalStorageHelper.setString(
+        'provider_membership_promo',
+        promoCode,
+      );
+    }
+
+    final pid = widget.providerId;
+    if (pid != null && pid.isNotEmpty) {
+      try {
+        await ProviderRepository().updateProvider(pid, {
+          'is_active': true,
+          'is_open': true,
+          'is_verified': true,
+        });
+        await ProviderRepository().setOpenStatus(pid, true);
+      } catch (_) {}
+      try {
+        await NotificationService().notifySubscriptionActivated(
+          providerId: pid,
+          expiryDate: expiry,
+          amount: amount,
+        );
+      } catch (_) {}
+    }
+
+    widget.onMembershipUpdated?.call();
+
+    if (mounted) {
+      setState(() {
+        _isPromoApplied = false;
+        _appliedPromoCode = null;
+        _appliedPromoDays = 0;
+        _promoCtrl.clear();
+        _promoError = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            promoCode != null
+                ? 'Promo $promoCode activated until ${formatMembershipDate(expiry)}. Store is unlocked.'
+                : 'Annual Membership activated until ${formatMembershipDate(expiry)}. Store is unlocked.',
+            style: GoogleFonts.poppins(fontSize: 13),
+          ),
+          backgroundColor: const Color(0xFF059669),
+        ),
+      );
+    }
+  }
 
   DateTime? _resolveActivatedDate() {
     if (providerMembershipPurchasedDate != null) {
@@ -61,6 +197,21 @@ class _ProviderMembershipDetailsScreenState
     setState(() => _isProcessing = true);
 
     try {
+      if (_isPromoApplied && _appliedPromoCode != null) {
+        final code = _appliedPromoCode!;
+        final days = _appliedPromoDays > 0
+            ? _appliedPromoDays
+            : kProviderSubscriptionDurationDays;
+        await _activateMembership(
+          amount: 0.0,
+          durationDays: days,
+          paymentMethod: 'Promo Code ($code)',
+          transactionRef: 'PROMO-$code-${DateTime.now().millisecondsSinceEpoch}',
+          promoCode: code,
+        );
+        return;
+      }
+
       final txnRef = 'SUB-${DateTime.now().millisecondsSinceEpoch}';
       final outcome = await RazorpayPaymentService.payProviderSubscription(
         amount: kProviderAnnualSubscriptionFee,
@@ -88,78 +239,12 @@ class _ProviderMembershipDetailsScreenState
         return;
       }
 
-      final now = DateTime.now();
-      final expiry =
-          now.add(const Duration(days: kProviderSubscriptionDurationDays));
-
-      isProviderMembershipPaid = true;
-      providerMembershipPurchasedDate = now;
-      providerMembershipExpiryDate = expiry;
-
-      for (final item in providerMembershipHistory) {
-        if (item['status'] == 'ACTIVE') {
-          item['status'] = 'RENEWED';
-        }
-      }
-      providerMembershipHistory.insert(0, <String, dynamic>{
-        'id': 'MEM-${now.millisecondsSinceEpoch}',
-        'plan': providerMembershipPlanName,
-        'amount': kProviderAnnualSubscriptionFee,
-        'purchased_at': now.toIso8601String(),
-        'valid_from': now.toIso8601String(),
-        'valid_until': expiry.toIso8601String(),
-        'status': 'ACTIVE',
-        'payment_method': outcome.paymentMethod,
-        'transaction_ref': outcome.transactionRef,
-      });
-
-      await LocalStorageHelper.setString('provider_membership_paid', 'true');
-      await LocalStorageHelper.setString(
-        'provider_membership_expiry',
-        expiry.toIso8601String(),
+      await _activateMembership(
+        amount: kProviderAnnualSubscriptionFee,
+        durationDays: kProviderSubscriptionDurationDays,
+        paymentMethod: outcome.paymentMethod,
+        transactionRef: outcome.transactionRef,
       );
-      await LocalStorageHelper.setString(
-        'provider_membership_purchased',
-        now.toIso8601String(),
-      );
-      await LocalStorageHelper.setString(
-        'provider_membership_history',
-        jsonEncode(providerMembershipHistory),
-      );
-
-      final pid = widget.providerId;
-      if (pid != null && pid.isNotEmpty) {
-        try {
-          await ProviderRepository().updateProvider(pid, {
-            'is_active': true,
-            'is_open': true,
-            'is_verified': true,
-          });
-          await ProviderRepository().setOpenStatus(pid, true);
-        } catch (_) {}
-        try {
-          await NotificationService().notifySubscriptionActivated(
-            providerId: pid,
-            expiryDate: expiry,
-            amount: kProviderAnnualSubscriptionFee,
-          );
-        } catch (_) {}
-      }
-
-      widget.onMembershipUpdated?.call();
-
-      if (mounted) {
-        setState(() {});
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Annual Membership activated until ${formatMembershipDate(expiry)}. Store is unlocked.',
-              style: GoogleFonts.poppins(fontSize: 13),
-            ),
-            backgroundColor: const Color(0xFF059669),
-          ),
-        );
-      }
     } finally {
       if (mounted) setState(() => _isProcessing = false);
     }
@@ -418,38 +503,172 @@ class _ProviderMembershipDetailsScreenState
                 color: Colors.white,
                 border: Border(top: BorderSide(color: Color(0xFFE5E7EB))),
               ),
-              child: SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton.icon(
-                  onPressed: _isProcessing ? null : _handleRenewOrActivate,
-                  icon: _isProcessing
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_isPromoApplied)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFECFDF5),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFF6EE7B7)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.check_circle,
+                            color: Color(0xFF059669),
+                            size: 16,
                           ),
-                        )
-                      : const Icon(Icons.lock_open, color: Colors.white, size: 18),
-                  label: Text(
-                    isActive
-                        ? 'Renew / Extend (₹${kProviderAnnualSubscriptionFee.toInt()}/yr via Razorpay)'
-                        : 'Pay ₹${kProviderAnnualSubscriptionFee.toInt()}/yr via Razorpay & Unlock Store',
-                    style: GoogleFonts.poppins(
-                      color: Colors.white,
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Promo $_appliedPromoCode applied! ${promoDurationLabel(_appliedPromoDays)}.',
+                              style: GoogleFonts.poppins(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.bold,
+                                color: const Color(0xFF065F46),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Remove promo code',
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            onPressed: _isProcessing ? null : _removePromoCode,
+                            icon: const Icon(
+                              Icons.close,
+                              size: 16,
+                              color: Color(0xFF065F46),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 40,
+                            child: TextField(
+                              controller: _promoCtrl,
+                              enabled: !_isProcessing,
+                              autocorrect: false,
+                              enableSuggestions: false,
+                              textCapitalization: TextCapitalization.characters,
+                              style: GoogleFonts.poppins(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.8,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: 'Have a promo code? (CAPS, no spaces)',
+                                hintStyle: GoogleFonts.poppins(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.normal,
+                                  color: Colors.grey[500],
+                                  letterSpacing: 0,
+                                ),
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          height: 40,
+                          child: ElevatedButton(
+                            onPressed: _isProcessing ? null : _applyPromoCode,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF001F5C),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 14),
+                              elevation: 0,
+                            ),
+                            child: Text(
+                              'Apply',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_promoError != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        _promoError!,
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          color: const Color(0xFFDC2626),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                  ],
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: ElevatedButton.icon(
+                      onPressed: _isProcessing ? null : _handleRenewOrActivate,
+                      icon: _isProcessing
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Icon(
+                              _isPromoApplied
+                                  ? Icons.card_giftcard
+                                  : Icons.lock_open,
+                              color: Colors.white,
+                              size: 18,
+                            ),
+                      label: Text(
+                        _isPromoApplied
+                            ? 'Activate ${promoDurationLabel(_appliedPromoDays)} (₹0)'
+                            : (isActive
+                                ? 'Renew / Extend (₹${kProviderAnnualSubscriptionFee.toInt()}/yr via Razorpay)'
+                                : 'Pay ₹${kProviderAnnualSubscriptionFee.toInt()}/yr via Razorpay & Unlock Store'),
+                        style: GoogleFonts.poppins(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _isPromoApplied
+                            ? const Color(0xFF059669)
+                            : const Color(0xFF001F5C),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
                     ),
                   ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF001F5C),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
+                ],
               ),
             ),
           ),

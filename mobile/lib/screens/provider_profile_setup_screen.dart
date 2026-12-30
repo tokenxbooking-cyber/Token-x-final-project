@@ -783,6 +783,8 @@ class _ProviderProfileSetupScreenState
   void _showMembershipPaywallSheet() {
     final promoCtrl = TextEditingController();
     bool isPromoApplied = false;
+    String? appliedPromoCode;
+    int appliedPromoDays = 0;
     String? promoError;
 
     showModalBottomSheet(
@@ -837,7 +839,7 @@ class _ProviderProfileSetupScreenState
                             ),
                             Text(
                               isPromoApplied
-                                  ? 'Promo FIRST20 applied · 1 Month Free'
+                                  ? 'Promo $appliedPromoCode applied · ${promoDurationLabel(appliedPromoDays)}'
                                   : 'TokenX Provider Plan (₹99/year)',
                               style: GoogleFonts.poppins(
                                 fontSize: 12,
@@ -923,13 +925,15 @@ class _ProviderProfileSetupScreenState
                                 const SizedBox(width: 6),
                                 Expanded(
                                   child: Text(
-                                    'Promo FIRST20 applied! 1 Month Free.',
+                                    'Promo $appliedPromoCode applied! ${promoDurationLabel(appliedPromoDays)}.',
                                     style: GoogleFonts.poppins(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF065F46)),
                                   ),
                                 ),
                                 GestureDetector(
                                   onTap: () => setSheetState(() {
                                     isPromoApplied = false;
+                                    appliedPromoCode = null;
+                                    appliedPromoDays = 0;
                                     promoCtrl.clear();
                                     promoError = null;
                                   }),
@@ -946,11 +950,13 @@ class _ProviderProfileSetupScreenState
                                   height: 38,
                                   child: TextField(
                                     controller: promoCtrl,
+                                    autocorrect: false,
+                                    enableSuggestions: false,
                                     textCapitalization: TextCapitalization.characters,
                                     style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.bold),
                                     decoration: InputDecoration(
-                                      hintText: 'Enter promo code',
-                                      hintStyle: GoogleFonts.poppins(fontSize: 11, color: Colors.grey),
+                                      hintText: 'Enter promo code (CAPS, no spaces)',
+                                      hintStyle: GoogleFonts.poppins(fontSize: 10.5, color: Colors.grey),
                                       contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                                     ),
@@ -962,14 +968,18 @@ class _ProviderProfileSetupScreenState
                                 height: 38,
                                 child: ElevatedButton(
                                   onPressed: () {
-                                    if (promoCtrl.text.trim().toUpperCase() == 'FIRST20') {
+                                    final raw = promoCtrl.text;
+                                    final days = resolveProviderPromoDurationDays(raw);
+                                    if (days != null) {
                                       setSheetState(() {
                                         isPromoApplied = true;
+                                        appliedPromoCode = raw;
+                                        appliedPromoDays = days;
                                         promoError = null;
                                       });
                                     } else {
                                       setSheetState(() {
-                                        promoError = 'Invalid promo code';
+                                        promoError = promoValidationErrorMessage(raw);
                                       });
                                     }
                                   },
@@ -1012,16 +1022,20 @@ class _ProviderProfileSetupScreenState
                     child: ElevatedButton.icon(
                       onPressed: () async {
                         Navigator.pop(ctx);
-                        if (isPromoApplied) {
+                        if (isPromoApplied && appliedPromoCode != null) {
+                          final code = appliedPromoCode!;
+                          final days = appliedPromoDays > 0
+                              ? appliedPromoDays
+                              : kProviderSubscriptionDurationDays;
                           final now = DateTime.now();
-                          final expiry = now.add(const Duration(days: 30));
+                          final expiry = now.add(Duration(days: days));
                           isProviderMembershipPaid = true;
                           providerMembershipExpiryDate = expiry;
                           providerMembershipPurchasedDate = now;
                           await LocalStorageHelper.setString('provider_membership_paid', 'true');
                           await LocalStorageHelper.setString('provider_membership_expiry', expiry.toIso8601String());
                           await LocalStorageHelper.setString('provider_membership_purchased', now.toIso8601String());
-                          await LocalStorageHelper.setString('provider_membership_promo', 'FIRST20');
+                          await LocalStorageHelper.setString('provider_membership_promo', code);
                           final hist = [
                             {
                               'id': 'MEM-${now.millisecondsSinceEpoch}',
@@ -1031,16 +1045,28 @@ class _ProviderProfileSetupScreenState
                               'valid_from': now.toIso8601String(),
                               'valid_until': expiry.toIso8601String(),
                               'status': 'ACTIVE',
-                              'payment_method': 'Promo Code (FIRST20)',
-                              'transaction_ref': 'PROMO-${now.millisecondsSinceEpoch}',
-                              'promo_code': 'FIRST20',
+                              'payment_method': 'Promo Code ($code)',
+                              'transaction_ref': 'PROMO-$code-${now.millisecondsSinceEpoch}',
+                              'promo_code': code,
                             }
                           ];
                           providerMembershipHistory = hist;
                           await LocalStorageHelper.setString('provider_membership_history', jsonEncode(hist));
+                          final pid = _savedProviderId ??
+                              await LocalStorageHelper.getString('active_provider_id');
+                          if (pid != null && pid.isNotEmpty) {
+                            try {
+                              await ProviderRepository().updateProvider(pid, {
+                                'is_active': true,
+                                'is_open': true,
+                                'is_verified': true,
+                              });
+                              await ProviderRepository().setOpenStatus(pid, true);
+                            } catch (_) {}
+                          }
                           try {
                             await NotificationService().notifySubscriptionActivated(
-                              providerId: kDevProviderId,
+                              providerId: pid ?? AuthService.currentUser?.id ?? kDevProviderId,
                               expiryDate: expiry,
                               amount: 0.0,
                             );
@@ -1058,7 +1084,9 @@ class _ProviderProfileSetupScreenState
                       },
                       icon: Icon(isPromoApplied ? Icons.card_giftcard : Icons.payment, color: Colors.white),
                       label: Text(
-                        isPromoApplied ? 'Claim 1 Month Free & Post Live' : 'Pay ₹99/yr & Post Listing Live',
+                        isPromoApplied
+                            ? 'Claim ${promoDurationLabel(appliedPromoDays)} & Post Live'
+                            : 'Pay ₹99/yr & Post Listing Live',
                         style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white),
                       ),
                       style: ElevatedButton.styleFrom(

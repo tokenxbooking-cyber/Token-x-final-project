@@ -112,6 +112,44 @@ const double kCustomerTokenFee = 20.0;
 const double kProviderAnnualSubscriptionFee = 99.0;
 const int kProviderSubscriptionDurationDays = 365;
 const double kProviderMonthlySubscriptionFee = kProviderAnnualSubscriptionFee;
+
+/// Exact-match tester/promotional code for free ₹99/yr plan & ₹20 token fee.
+/// Must be entered in CAPITAL letters with no spaces anywhere.
+const String kFreePromoCode = 'FREEFORYOU';
+
+/// Legacy provider-only 1-month promo code.
+const String kLegacyPromoCode = 'FIRST20';
+
+/// Returns the free provider membership duration (in days) for an exact
+/// promo code match without trimming or case conversion, or `null` if invalid.
+int? resolveProviderPromoDurationDays(String raw) {
+  if (raw == kFreePromoCode) return kProviderSubscriptionDurationDays;
+  if (raw == kLegacyPromoCode) return 30;
+  return null;
+}
+
+/// Validates promo codes strictly for the ₹20 customer booking token fee.
+/// Only exact `FREEFORYOU` (CAPITAL letters, zero spaces) waives the fee.
+bool isValidBookingFreePromoCode(String raw) => raw == kFreePromoCode;
+
+/// Human-readable label for a resolved promo duration.
+String promoDurationLabel(int days) =>
+    days >= 365 ? '1 Year Free' : '1 Month Free';
+
+/// Clear validation error shown when a promo code fails strict matching.
+/// Intentionally does not reveal the secret promo code value.
+String promoValidationErrorMessage(String raw) {
+  if (raw.isEmpty) {
+    return 'Please enter a promo code.';
+  }
+  if (RegExp(r'\s').hasMatch(raw)) {
+    return 'Spaces are not allowed. Enter the code in CAPITAL letters without spaces.';
+  }
+  if (raw != raw.toUpperCase()) {
+    return 'Enter the promo code in CAPITAL letters only (no lowercase or spaces).';
+  }
+  return 'Invalid promo code. Please check and try again.';
+}
 String get kTokenxUpiId =>
     EnvConfig.tokenxUpiId.isNotEmpty ? EnvConfig.tokenxUpiId : 'q533885478@ybl';
 String get kTokenxUpiName => EnvConfig.tokenxUpiName.isNotEmpty
