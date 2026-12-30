@@ -583,8 +583,8 @@ class _ProviderMembershipDetailsScreenState
                             child: TextField(
                               controller: _promoCtrl,
                               enabled: !_isProcessing,
+                              keyboardType: TextInputType.text,
                               autocorrect: false,
-                              enableSuggestions: false,
                               textCapitalization: TextCapitalization.characters,
                               style: GoogleFonts.poppins(
                                 fontSize: 12.5,

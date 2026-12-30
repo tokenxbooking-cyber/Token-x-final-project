@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -9,7 +10,9 @@ import 'package:mobile/screens/payment_screen.dart';
 import 'package:mobile/screens/provider_membership_details_screen.dart';
 import 'package:mobile/screens/search_screen.dart';
 import 'package:mobile/screens/service_selection_screen.dart';
+import 'package:mobile/services/auth_service.dart';
 import 'package:mobile/services/insforge_repository.dart';
+import 'package:mobile/widgets/provider_membership_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 ProviderModel _provider({
@@ -195,6 +198,176 @@ void main() {
       await tester.pump();
 
       expect(find.textContaining('Spaces are not allowed'), findsOneWidget);
+    });
+  });
+
+  group('Google ID token verification & cert hash error sanitization', () {
+    test('parseAndValidateGoogleTokenClaims accepts valid verified claims and rejects tampered ones', () {
+      final futureExp =
+          (DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/
+                  1000)
+              .toString();
+      final pastExp =
+          (DateTime.now()
+                      .subtract(const Duration(minutes: 5))
+                      .millisecondsSinceEpoch ~/
+                  1000)
+              .toString();
+
+      final ok = AuthService.parseAndValidateGoogleTokenClaims(
+        {
+          'iss': 'https://accounts.google.com',
+          'aud': 'client-123.apps.googleusercontent.com',
+          'email_verified': 'true',
+          'exp': futureExp,
+          'sub': '109876543210',
+          'email': 'factower@gmail.com',
+          'name': 'Manas Sharma',
+        },
+        expectedAudience: 'client-123.apps.googleusercontent.com',
+      );
+      expect(ok, {
+        'sub': '109876543210',
+        'email': 'factower@gmail.com',
+        'name': 'Manas Sharma',
+      });
+
+      expect(
+        AuthService.parseAndValidateGoogleTokenClaims(
+          {
+            'iss': 'https://accounts.google.com',
+            'aud': 'wrong-client.apps.googleusercontent.com',
+            'email_verified': 'true',
+            'exp': futureExp,
+            'sub': '109876543210',
+            'email': 'factower@gmail.com',
+          },
+          expectedAudience: 'client-123.apps.googleusercontent.com',
+        ),
+        isNull,
+      );
+      expect(
+        AuthService.parseAndValidateGoogleTokenClaims(
+          {
+            'iss': 'https://accounts.google.com',
+            'aud': 'client-123.apps.googleusercontent.com',
+            'email_verified': 'false',
+            'exp': futureExp,
+            'sub': '109876543210',
+            'email': 'factower@gmail.com',
+          },
+          expectedAudience: 'client-123.apps.googleusercontent.com',
+        ),
+        isNull,
+      );
+      expect(
+        AuthService.parseAndValidateGoogleTokenClaims(
+          {
+            'iss': 'https://accounts.google.com',
+            'aud': 'client-123.apps.googleusercontent.com',
+            'email_verified': 'true',
+            'exp': pastExp,
+            'sub': '109876543210',
+            'email': 'factower@gmail.com',
+          },
+          expectedAudience: 'client-123.apps.googleusercontent.com',
+        ),
+        isNull,
+      );
+    });
+
+    test('friendlyGoogleSignInError sanitizes Android package certificate hash error', () {
+      final msg = AuthService.friendlyGoogleSignInError(
+        FirebaseAuthException(
+          code: 'unknown',
+          message:
+              'There was an error while trying to get your package certificate hash.',
+        ),
+      );
+      expect(msg.toLowerCase().contains('package certificate hash'), isFalse);
+      expect(msg, contains('WhatsApp or Email'));
+    });
+  });
+
+  group('ProviderMembershipSheet promo persistence across keyboard inset rebuilds', () {
+    testWidgets(
+        'FREEFORYOU stays applied when MediaQuery viewInsets changes and requests uppercase keyboard without suppressing caps',
+        (tester) async {
+      String? activatedCode;
+      int? activatedDays;
+      bool paidRazorpay = false;
+      final viewInsetsNotifier = ValueNotifier<double>(300);
+      addTearDown(viewInsetsNotifier.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ValueListenableBuilder<double>(
+            valueListenable: viewInsetsNotifier,
+            builder: (context, inset, _) {
+              final mq = MediaQuery.of(context);
+              return MediaQuery(
+                data: mq.copyWith(viewInsets: EdgeInsets.only(bottom: inset)),
+                child: Scaffold(
+                  body: Builder(
+                    builder: (sheetHostCtx) => Center(
+                      child: ElevatedButton(
+                        onPressed: () {
+                          showModalBottomSheet<void>(
+                            context: sheetHostCtx,
+                            isScrollControlled: true,
+                            backgroundColor: Colors.transparent,
+                            builder: (_) => ProviderMembershipSheet(
+                              title: 'Membership Required',
+                              subtitle: 'TokenX Provider Plan (₹99/year)',
+                              headerIcon: Icons.lock,
+                              headerIconColor: const Color(0xFFDC2626),
+                              payButtonLabel: 'Pay ₹99/yr & Open Store',
+                              promoButtonLabelBuilder: (days) =>
+                                  'Claim ${promoDurationLabel(days)} & Open Store',
+                              onActivatePromo: (code, days) {
+                                activatedCode = code;
+                                activatedDays = days;
+                              },
+                              onPayRazorpay: () => paidRazorpay = true,
+                            ),
+                          );
+                        },
+                        child: const Text('Open Sheet'),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Sheet'));
+      await tester.pumpAndSettle();
+
+      final field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.textCapitalization, TextCapitalization.characters);
+      expect(field.enableSuggestions, isTrue);
+
+      await tester.enterText(find.byType(TextField), 'FREEFORYOU');
+      await tester.tap(find.text('Apply'));
+      await tester.pump();
+
+      // Simulate Android soft keyboard dismissing right after Apply.
+      viewInsetsNotifier.value = 0;
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Promo FREEFORYOU applied!'), findsOneWidget);
+      expect(find.text('FREE / 1 Yr'), findsOneWidget);
+      expect(find.text('Claim 1 Year Free & Open Store'), findsOneWidget);
+
+      await tester.tap(find.text('Claim 1 Year Free & Open Store'));
+      await tester.pumpAndSettle();
+
+      expect(activatedCode, 'FREEFORYOU');
+      expect(activatedDays, 365);
+      expect(paidRazorpay, isFalse);
     });
   });
 }

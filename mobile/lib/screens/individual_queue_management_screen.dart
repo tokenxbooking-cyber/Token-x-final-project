@@ -11,6 +11,7 @@ import '../services/local_storage_helper.dart';
 import '../services/notification_service.dart';
 import '../services/crash_shield_service.dart';
 import '../services/razorpay_payment_service.dart';
+import '../widgets/provider_membership_sheet.dart';
 
 /// Provider-side Queue Management Screen.
 /// Reads the live queue from InsForge bookings table, updates via polling.
@@ -72,267 +73,69 @@ class _IndividualQueueManagementScreenState
   }
 
   void _showMembershipPaywallDialog() {
-    final promoCtrl = TextEditingController();
-    bool isPromoApplied = false;
-    String? appliedPromoCode;
-    int appliedPromoDays = 0;
-    String? promoError;
-
-    showDialog(
+    showModalBottomSheet<void>(
       context: context,
-      barrierDismissible: true,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-          actionsPadding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF001F5C).withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.workspace_premium, color: Color(0xFF001F5C), size: 24),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Activate Store & Queue',
-                        style: GoogleFonts.poppins(fontWeight: FontWeight.bold, fontSize: 16)),
-                    Text(
-                      isPromoApplied
-                          ? 'Promo $appliedPromoCode: ${promoDurationLabel(appliedPromoDays)}'
-                          : 'TokenX Membership (₹99/yr)',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        color: isPromoApplied ? const Color(0xFF059669) : const Color(0xFF737685),
-                        fontWeight: isPromoApplied ? FontWeight.bold : FontWeight.normal,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFEF2F2),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFFCA5A5)),
-                ),
-                child: Text(
-                  'Providers cannot post their listing or go live to customers until membership is active. You cannot open the store or queue until membership is activated.',
-                  style: GoogleFonts.poppins(fontSize: 12, color: const Color(0xFF991B1B)),
-                ),
-              ),
-              const SizedBox(height: 12),
-              // Promo Code input
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF9FAFB),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: isPromoApplied ? const Color(0xFF10B981) : const Color(0xFFE5E7EB),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Have a Promo Code?',
-                      style: GoogleFonts.poppins(fontSize: 11, fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 6),
-                    if (isPromoApplied) ...[
-                      Row(
-                        children: [
-                          const Icon(Icons.check_circle, color: Color(0xFF059669), size: 16),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              '$appliedPromoCode applied! ${promoDurationLabel(appliedPromoDays)}.',
-                              style: GoogleFonts.poppins(fontSize: 11, fontWeight: FontWeight.bold, color: const Color(0xFF065F46)),
-                            ),
-                          ),
-                          GestureDetector(
-                            onTap: () => setDialogState(() {
-                              isPromoApplied = false;
-                              appliedPromoCode = null;
-                              appliedPromoDays = 0;
-                              promoCtrl.clear();
-                              promoError = null;
-                            }),
-                            child: const Icon(Icons.close, size: 16, color: Color(0xFF065F46)),
-                          ),
-                        ],
-                      ),
-                    ] else ...[
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SizedBox(
-                              height: 36,
-                              child: TextField(
-                                controller: promoCtrl,
-                                autocorrect: false,
-                                enableSuggestions: false,
-                                textCapitalization: TextCapitalization.characters,
-                                style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.bold),
-                                decoration: InputDecoration(
-                                  hintText: 'Promo code (CAPS, no spaces)',
-                                  hintStyle: GoogleFonts.poppins(fontSize: 10.5, color: Colors.grey),
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          SizedBox(
-                            height: 36,
-                            child: ElevatedButton(
-                              onPressed: () {
-                                final raw = promoCtrl.text;
-                                final days = resolveProviderPromoDurationDays(raw);
-                                if (days != null) {
-                                  setDialogState(() {
-                                    isPromoApplied = true;
-                                    appliedPromoCode = raw;
-                                    appliedPromoDays = days;
-                                    promoError = null;
-                                  });
-                                } else {
-                                  setDialogState(() {
-                                    promoError = promoValidationErrorMessage(raw);
-                                  });
-                                }
-                              },
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF001F5C),
-                                padding: const EdgeInsets.symmetric(horizontal: 10),
-                              ),
-                              child: Text('Apply', style: GoogleFonts.poppins(fontSize: 11, color: Colors.white)),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (promoError != null) ...[
-                        const SizedBox(height: 4),
-                        Text(promoError!, style: GoogleFonts.poppins(fontSize: 10, color: const Color(0xFFDC2626))),
-                      ],
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (!isPromoApplied)
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    'TokenX Verified Business Account\n100% of customer service fees are settled directly to you!',
-                    style: GoogleFonts.poppins(fontSize: 11, color: const Color(0xFF1E40AF)),
-                  ),
-                ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogCtx),
-              child: Text('Cancel', style: GoogleFonts.poppins(color: const Color(0xFF737685))),
-            ),
-            ElevatedButton.icon(
-              onPressed: () async {
-                String? codeToRedeem =
-                    isPromoApplied ? appliedPromoCode : null;
-                int daysToRedeem = appliedPromoDays;
-                if (codeToRedeem == null && promoCtrl.text.isNotEmpty) {
-                  final raw = promoCtrl.text;
-                  final days = resolveProviderPromoDurationDays(raw);
-                  if (days == null) {
-                    setDialogState(() {
-                      promoError = promoValidationErrorMessage(raw);
-                    });
-                    return;
-                  }
-                  codeToRedeem = raw;
-                  daysToRedeem = days;
-                }
-                Navigator.pop(dialogCtx);
-                if (codeToRedeem != null) {
-                  final code = codeToRedeem;
-                  final days = daysToRedeem > 0
-                      ? daysToRedeem
-                      : kProviderSubscriptionDurationDays;
-                  final now = DateTime.now();
-                  final expiry = now.add(Duration(days: days));
-                  isProviderMembershipPaid = true;
-                  providerMembershipExpiryDate = expiry;
-                  providerMembershipPurchasedDate = now;
-                  setState(() => _isQueueOpen = true);
-                  await LocalStorageHelper.setString('provider_membership_paid', 'true');
-                  await LocalStorageHelper.setString('provider_membership_expiry', expiry.toIso8601String());
-                  await LocalStorageHelper.setString('provider_membership_purchased', now.toIso8601String());
-                  await LocalStorageHelper.setString('provider_membership_promo', code);
-                  final hist = [
-                    {
-                      'id': 'MEM-${now.millisecondsSinceEpoch}',
-                      'plan': providerMembershipPlanName,
-                      'amount': 0.0,
-                      'purchased_at': now.toIso8601String(),
-                      'valid_from': now.toIso8601String(),
-                      'valid_until': expiry.toIso8601String(),
-                      'status': 'ACTIVE',
-                      'payment_method': 'Promo Code ($code)',
-                      'transaction_ref': 'PROMO-$code-${now.millisecondsSinceEpoch}',
-                      'promo_code': code,
-                    }
-                  ];
-                  providerMembershipHistory = hist;
-                  await LocalStorageHelper.setString('provider_membership_history', jsonEncode(hist));
-                  if (_providerId != null) {
-                    await ProviderRepository().updateProvider(_providerId!, {'is_active': true, 'is_open': true, 'is_verified': true});
-                    await ProviderRepository().setOpenStatus(_providerId!, true);
-                    try {
-                      await NotificationService().notifySubscriptionActivated(
-                        providerId: _providerId!,
-                        expiryDate: expiry,
-                        amount: 0.0,
-                      );
-                    } catch (_) {}
-                  }
-                  _snack('🎉 Promo $code Activated! Store & Queue are now OPEN (${promoDurationLabel(days)}).');
-                } else {
-                  await _payProviderSubscription();
-                }
-              },
-              icon: Icon(isPromoApplied ? Icons.card_giftcard : Icons.payment, size: 16, color: Colors.white),
-              label: Text(
-                isPromoApplied
-                    ? 'Claim ${promoDurationLabel(appliedPromoDays)}'
-                    : 'Pay ₹99/yr via Razorpay',
-                  style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: isPromoApplied ? const Color(0xFF059669) : const Color(0xFF001F5C),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-            ),
-          ],
-        ),
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => ProviderMembershipSheet(
+        title: 'Activate Store & Queue',
+        subtitle: 'TokenX Membership (₹99/yr)',
+        headerIcon: Icons.workspace_premium,
+        headerIconColor: const Color(0xFF001F5C),
+        warningMessage:
+            'Providers cannot post their listing or go live to customers until membership is active. You cannot open the store or queue until membership is activated.',
+        paymentInfoText:
+            'TokenX Verified Business Account\n100% of customer service fees are settled directly to you!',
+        payButtonLabel: 'Pay ₹99/yr via Razorpay',
+        promoButtonLabelBuilder: (days) => 'Claim ${promoDurationLabel(days)}',
+        showCancelButton: true,
+        onActivatePromo: (code, days) async {
+          final now = DateTime.now();
+          final expiry = now.add(Duration(days: days));
+          isProviderMembershipPaid = true;
+          providerMembershipExpiryDate = expiry;
+          providerMembershipPurchasedDate = now;
+          if (mounted) setState(() => _isQueueOpen = true);
+          await LocalStorageHelper.setString('provider_membership_paid', 'true');
+          await LocalStorageHelper.setString('provider_membership_expiry', expiry.toIso8601String());
+          await LocalStorageHelper.setString('provider_membership_purchased', now.toIso8601String());
+          await LocalStorageHelper.setString('provider_membership_promo', code);
+          final hist = [
+            {
+              'id': 'MEM-${now.millisecondsSinceEpoch}',
+              'plan': providerMembershipPlanName,
+              'amount': 0.0,
+              'purchased_at': now.toIso8601String(),
+              'valid_from': now.toIso8601String(),
+              'valid_until': expiry.toIso8601String(),
+              'status': 'ACTIVE',
+              'payment_method': 'Promo Code ($code)',
+              'transaction_ref': 'PROMO-$code-${now.millisecondsSinceEpoch}',
+              'promo_code': code,
+            }
+          ];
+          providerMembershipHistory = hist;
+          await LocalStorageHelper.setString('provider_membership_history', jsonEncode(hist));
+          if (_providerId != null) {
+            await ProviderRepository().updateProvider(_providerId!, {
+              'is_active': true,
+              'is_open': true,
+              'is_verified': true,
+            });
+            await ProviderRepository().setOpenStatus(_providerId!, true);
+            try {
+              await NotificationService().notifySubscriptionActivated(
+                providerId: _providerId!,
+                expiryDate: expiry,
+                amount: 0.0,
+              );
+            } catch (_) {}
+          }
+          _snack('🎉 Promo $code Activated! Store & Queue are now OPEN (${promoDurationLabel(days)}).');
+        },
+        onPayRazorpay: () async {
+          await _payProviderSubscription();
+        },
       ),
     );
   }

@@ -439,8 +439,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
                             child: TextField(
                               controller: _promoCtrl,
                               enabled: !_isProcessing,
+                              keyboardType: TextInputType.text,
                               autocorrect: false,
-                              enableSuggestions: false,
                               textCapitalization: TextCapitalization.characters,
                               style: GoogleFonts.poppins(
                                 fontSize: 13,

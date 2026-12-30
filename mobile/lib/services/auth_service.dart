@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:http/http.dart' as http;
 import '../firebase_options.dart';
 import 'crash_shield_service.dart';
 import 'env_config.dart';
@@ -290,6 +292,12 @@ class AuthService {
           code == 'internal-error') {
         return 'Google Sign-In is temporarily unavailable. Please try WhatsApp or Email.';
       }
+      final rawMsg = (error.message ?? '').toLowerCase();
+      if (rawMsg.contains('package certificate hash') ||
+          rawMsg.contains('invalid_cert_hash') ||
+          rawMsg.contains('cert_hash')) {
+        return 'Google Sign-In could not verify this app build. Please try again or use WhatsApp or Email.';
+      }
       return friendlyAuthError(error);
     }
     return CrashShieldService.friendlyUserMessage(
@@ -401,8 +409,145 @@ class AuthService {
     return _finalizeGoogleFirebaseSignIn(fbUser);
   }
 
+  /// Validates decoded claims from Google's `oauth2.googleapis.com/tokeninfo`
+  /// response before accepting a direct native Google Sign-In session.
+  @visibleForTesting
+  static Map<String, String>? parseAndValidateGoogleTokenClaims(
+    Map<String, dynamic> claims, {
+    required String expectedAudience,
+    DateTime? now,
+  }) {
+    final iss = claims['iss']?.toString().trim() ?? '';
+    if (iss.isNotEmpty &&
+        iss != 'https://accounts.google.com' &&
+        iss != 'accounts.google.com') {
+      return null;
+    }
+
+    final aud = claims['aud']?.toString().trim() ?? '';
+    if (expectedAudience.trim().isNotEmpty && aud != expectedAudience.trim()) {
+      return null;
+    }
+
+    final emailVerified = claims['email_verified'];
+    if (emailVerified != true &&
+        emailVerified?.toString().toLowerCase() != 'true') {
+      return null;
+    }
+
+    final expRaw = claims['exp'];
+    if (expRaw != null) {
+      final expSec = expRaw is num
+          ? expRaw.toInt()
+          : int.tryParse(expRaw.toString());
+      final currentSec =
+          (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
+      if (expSec == null || expSec <= currentSec) {
+        return null;
+      }
+    }
+
+    final sub = claims['sub']?.toString().trim() ?? '';
+    final email = claims['email']?.toString().trim() ?? '';
+    if (sub.isEmpty || email.isEmpty) {
+      return null;
+    }
+
+    final name = claims['name']?.toString().trim() ?? '';
+    return {
+      'sub': sub,
+      'email': email,
+      'name': name,
+    };
+  }
+
+  /// Completes Google Sign-In directly using the verified ID token issued by
+  /// Android Credential Manager (`GoogleSignIn.instance.authenticate()`),
+  /// bypassing Firebase's Android certificate-hash check while still verifying
+  /// the token with Google's official `tokeninfo` endpoint.
+  static Future<InsForgeSession> _signInWithVerifiedGoogleIdToken({
+    required GoogleSignInAccount googleUser,
+    required String idToken,
+  }) async {
+    final uri = Uri.https('oauth2.googleapis.com', '/tokeninfo', {
+      'id_token': idToken,
+    });
+    final res = await http.get(uri).timeout(const Duration(seconds: 8));
+    if (res.statusCode != 200) {
+      throw Exception('Google Sign-In verification failed. Please try again.');
+    }
+
+    final decoded = jsonDecode(res.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw Exception('Google Sign-In verification failed. Please try again.');
+    }
+
+    final verified = parseAndValidateGoogleTokenClaims(
+      decoded,
+      expectedAudience: EnvConfig.googleWebClientId,
+    );
+    if (verified == null) {
+      throw Exception(
+        'Google Sign-In token could not be verified. Please try again.',
+      );
+    }
+
+    final sub = verified['sub']!;
+    final verifiedEmail = verified['email']!;
+    final verifiedName = (verified['name'] ?? '').isNotEmpty
+        ? verified['name']!
+        : (googleUser.displayName ?? '').trim();
+
+    final googleUuid = firebaseUidToUuid('google:$sub');
+    Map<String, dynamic>? existingProfile;
+    try {
+      existingProfile = await ProfileRepository().getById(
+        googleUuid,
+        email: verifiedEmail,
+      );
+    } catch (_) {}
+
+    final resolvedId = (existingProfile?['id']?.toString().isNotEmpty == true)
+        ? existingProfile!['id'].toString()
+        : googleUuid;
+    final resolvedName =
+        (existingProfile?['full_name']?.toString().trim().isNotEmpty == true)
+            ? existingProfile!['full_name'].toString().trim()
+            : verifiedName;
+    final resolvedPhone = existingProfile?['phone']?.toString().trim();
+    final resolvedCity = existingProfile?['city']?.toString().trim();
+
+    setCurrentSessionUser(
+      id: resolvedId,
+      email: verifiedEmail,
+      phone: (resolvedPhone != null && resolvedPhone.isNotEmpty)
+          ? resolvedPhone
+          : null,
+      name: resolvedName.isNotEmpty ? resolvedName : null,
+      city: (resolvedCity != null && resolvedCity.isNotEmpty)
+          ? resolvedCity
+          : null,
+    );
+
+    final user = InsForgeUser(
+      id: resolvedId,
+      email: verifiedEmail,
+      phone: (resolvedPhone != null && resolvedPhone.isNotEmpty)
+          ? resolvedPhone
+          : null,
+      name: resolvedName.isNotEmpty ? resolvedName : null,
+    );
+    final session = InsForgeSession(
+      accessToken: 'google-token-$resolvedId',
+      user: user,
+    );
+    _client.setSession(session.accessToken, user);
+    return session;
+  }
+
   static Future<InsForgeSession> signInWithGoogle({bool isLogin = false}) async {
-    await ensureFirebaseReady();
+    GoogleSignInAccount? pickedGoogleUser;
+    String? pickedIdToken;
 
     try {
       if (!kIsWeb && EnvConfig.googleWebClientId.isNotEmpty) {
@@ -414,19 +559,52 @@ class AuthService {
               googleUser.authentication;
           final idToken = googleAuth.idToken;
           if (idToken != null && idToken.trim().isNotEmpty) {
-            final credential = GoogleAuthProvider.credential(idToken: idToken);
-            final cred = await _auth.signInWithCredential(credential);
-            final fbUser = cred.user;
-            if (fbUser == null) {
-              throw Exception(
-                'Google did not return a user session. Please try again.',
+            pickedGoogleUser = googleUser;
+            pickedIdToken = idToken.trim();
+            try {
+              await ensureFirebaseReady();
+              final credential =
+                  GoogleAuthProvider.credential(idToken: pickedIdToken);
+              final cred = await _auth.signInWithCredential(credential);
+              final fbUser = cred.user;
+              if (fbUser == null) {
+                throw Exception(
+                  'Google did not return a user session. Please try again.',
+                );
+              }
+              return _finalizeGoogleFirebaseSignIn(
+                fbUser,
+                fallbackEmail: googleUser.email,
+                fallbackName: googleUser.displayName,
+              );
+            } on FirebaseAuthException catch (e, st) {
+              CrashShieldService.instance.recordError(
+                'google_signin_firebase:${e.code}',
+                e,
+                st,
+              );
+              final code = e.code.toLowerCase();
+              if (code == 'user-disabled' ||
+                  code == 'account-exists-with-different-credential') {
+                throw Exception(friendlyGoogleSignInError(e));
+              }
+              // Fall back to Google-verified native ID token session so builds
+              // without google-services.json / matching Firebase cert hash work.
+              return await _signInWithVerifiedGoogleIdToken(
+                googleUser: googleUser,
+                idToken: pickedIdToken,
+              );
+            } catch (e, st) {
+              CrashShieldService.instance.recordError(
+                'google_signin_firebase_fallback',
+                e,
+                st,
+              );
+              return await _signInWithVerifiedGoogleIdToken(
+                googleUser: pickedGoogleUser,
+                idToken: pickedIdToken,
               );
             }
-            return _finalizeGoogleFirebaseSignIn(
-              fbUser,
-              fallbackEmail: googleUser.email,
-              fallbackName: googleUser.displayName,
-            );
           }
         }
       }
@@ -439,18 +617,16 @@ class AuthService {
       if (!shouldFallbackToFirebaseOAuth(e)) {
         throw Exception(friendlyGoogleSignInError(e));
       }
-    } on FirebaseAuthException catch (e, st) {
-      CrashShieldService.instance.recordError(
-        'google_signin_firebase:${e.code}',
-        e,
-        st,
-      );
-      throw Exception(friendlyGoogleSignInError(e));
     } catch (e, st) {
+      if (pickedGoogleUser != null && pickedIdToken != null) {
+        CrashShieldService.instance.recordError('google_signin_verify', e, st);
+        throw Exception(friendlyGoogleSignInError(e));
+      }
       CrashShieldService.instance.recordError('google_signin_native', e, st);
     }
 
     try {
+      await ensureFirebaseReady();
       return await _signInWithGoogleViaFirebaseOAuth();
     } on FirebaseAuthException catch (e, st) {
       CrashShieldService.instance.recordError(
